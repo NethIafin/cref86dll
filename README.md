@@ -24,7 +24,9 @@ The library can be run on any amd64 Wine and doesn't have to be on OpenBSD, but 
 
 ## Building
 
-The steps are not decided yet. It will be a Windows DLL.
+This DLL requires the llvm package to build.
+
+To build, run `make`.
 
 ## Usage
 

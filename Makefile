@@ -1,0 +1,77 @@
+# cref86cpu build, for BSD make on OpenBSD.
+#
+#   make / make dll   build/<arch>/cref86cpu.dll, the WoW64 CPU DLL for Wine
+#   make clean        wipe build/
+
+ARCH!=          uname -m
+O=              build/${ARCH}
+
+WARN=           -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare \
+                -Wno-missing-field-initializers
+
+# cref86cpu.dll (src/wow64). btcpu.c is only a stub until the real btcpu
+# lands.
+#
+# We carry our own copies of the few standard headers we need instead of
+# dragging in a whole package for a couple of includes.
+PE_SRC=         src/wow64/btcpu.c
+PE_HDR=         src/include/pe/stdarg.h src/include/pe/stdint.h src/include/pe/stddef.h
+PE_OBJ=         ${PE_SRC:%.c=${O}/obj/%.o}
+PE_DLL=         ${O}/cref86cpu.dll
+PE_DLL_TMP=     ${O}/obj/cref86cpu.dll
+
+PE_TRIPLE=      x86_64-windows
+PE_CFLAGS?=     -O2 -gdwarf-4
+PE_CPPFLAGS=    -nostdinc -isystem src/include/pe
+PE_LDFLAGS=     -fuse-ld=lld -nostdlib -shared \
+                -Wl,-noimplib -Wl,-entry:DllMain -Wl,-subsystem:console \
+                -Wl,-filealign:0x1000 -Wl,-align:0x1000 -Wl,-driver \
+                -Wl,-debug:dwarf
+
+# Grab the newest clang-NN from the llvm package, or plain clang if there
+# isn't one. Pass PE_CC=... to skip the guessing.
+.if !defined(PE_CC)
+PE_CC!=         ls /usr/local/bin/clang-[0-9]* 2>/dev/null | sort -t- -k2 -n | tail -1
+.  if empty(PE_CC)
+PE_CC=          clang
+.  endif
+.endif
+
+# Like Wine, we keep RETGUARD out of the "Windows" side. Only pass the flag
+# if this clang actually accepts it for a Windows target.
+PE_NORETGUARD!= ${PE_CC} --target=${PE_TRIPLE} \
+                -Werror=unused-command-line-argument -fno-ret-protector \
+                -c -x c -o /dev/null /dev/null >/dev/null 2>&1 && \
+                echo -fno-ret-protector || true
+
+dll: ${PE_DLL}
+
+.for s in ${PE_SRC}
+${s:%.c=${O}/obj/%.o}: ${s} ${PE_HDR} Makefile
+	@mkdir -p ${.TARGET:H}
+	${PE_CC} --target=${PE_TRIPLE} ${PE_NORETGUARD} -fno-strict-aliasing \
+	    ${PE_CFLAGS} ${WARN} ${PE_CPPFLAGS} -c -o ${.TARGET} ${s}
+.endfor
+
+# Link into obj/ and only move the DLL into place once it's stamped, so a
+# failed check never leaves something that looks finished.
+#
+# Wine treats a PE DLL as builtin when "Wine builtin DLL" sits right after
+# the 64-byte DOS header (same thing winebuild --builtin does). That's 32
+# bytes at 0x40, so the PE header (e_lfanew, at 0x3c) has to start at 0x60
+# or later or we'd scribble over it.
+${PE_DLL}: ${PE_OBJ} Makefile
+	${PE_CC} --target=${PE_TRIPLE} -o ${PE_DLL_TMP} ${PE_OBJ} ${PE_LDFLAGS}
+	@lfanew=$$(hexdump -s 60 -n 4 -e '1/4 "%u"' ${PE_DLL_TMP}); \
+	if [ $$lfanew -lt 96 ]; then \
+		echo "${.TARGET:T}: PE header at $$lfanew, no room for the Wine builtin mark" >&2; \
+		exit 1; \
+	fi
+	printf 'Wine builtin DLL\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0' | \
+	    dd of=${PE_DLL_TMP} bs=1 seek=64 count=32 conv=notrunc 2>/dev/null
+	mv ${PE_DLL_TMP} ${.TARGET}
+
+clean:
+	rm -rf build
+
+.PHONY: dll clean
