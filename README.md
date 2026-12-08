@@ -1,10 +1,10 @@
 # Convert Referenced x86 DLL (cref86cpu.dll)
 
-A drop-in replacement for Wine's wow64cpu.dll that converts x86 code into x64 using a JIT approach.
+A drop-in replacement for Wine's wow64cpu.dll that converts x86 code into amd64 using a JIT approach.
 
 ## About
 
-The main goal of the project is to allow Wine on OpenBSD to run x86 code via WoW64. This uses the same interface as ARM64's xtajit.dll or FreeBSD's wow64cpu.dll. Since OpenBSD cannot switch into x86 mode, the wow64cpu.dll replacement has to do an extra step of converting all x86 instructions and memory adressing into amd64.
+The main goal of the project is to allow Wine on OpenBSD to run x86 code via WoW64. This uses the same interface as ARM64's xtajit.dll or FreeBSD's wow64cpu.dll. Since OpenBSD cannot switch into x86 mode, the wow64cpu.dll replacement has to do an extra step of converting all x86 instructions and memory addressing into amd64.
 
 The work is based on LLM investigations into the feasibility of this approach. Documentation is provided with extensive references to openly available sources. Documentation contains no reference to closed-source code, and the entire reasoning was checked by a separate model for the existence of any non-open or non-publicly available sources. The Intel SDM is public and can be used as a source of information.
 

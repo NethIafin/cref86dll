@@ -1,0 +1,7 @@
+; see nt.h
+LIBRARY ntdll.dll
+EXPORTS
+	RtlIsProcessorFeaturePresent
+	RtlWow64GetThreadContext
+	RtlWow64SetThreadContext
+	__wine_dbg_output
