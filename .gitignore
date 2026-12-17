@@ -59,3 +59,7 @@ dkms.conf
 
 # compiler flags
 compile_flags.txt
+
+# AI md files
+AGENTS.md
+CLAUDE.md
