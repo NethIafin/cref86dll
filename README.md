@@ -60,3 +60,19 @@ This repo is closed for contributions for now. This will change.
 
 As this library extensively uses Wine logic and may contain code from Wine and OpenBSD, it is licensed under LGPL v2.1 or later.
 The `docs/` folder has no license claimed, as it is LLM-generated. Use the information there at your own risk.
+
+## LLM usage
+
+As this repository has used LLM to generate docs, it is not expected that code contributions will be free of LLM.
+It is still highly suggested that you do not commit code written by an LLM.
+
+To commit code with an LLM it has to match the following criteria, and the person that submits PR is assumed responsible for following the below:
+1. Under no circumstance LLM should be creating PRs, pushing commits and responding to comments by itself. All interactions between accounts on this repository has to be completely driven by human text. Translation tools are an exception, but be sure to request LLM to do a direct translation instead of rewording.
+2. Commit messages and comments in code have to be written without use of LLM.
+3. Committed code has to be licensable under LGPL or more permissible license (MIT, 3BSD, CC0). Proof of this is ultimately on the author of the PR/Commit.
+
+Suggestions regarding LLM usage:
+1. Instead of copy-pasting LLM code, generate documentation, learn from it, and then write your own code.
+2. Use local LLM models where possible.
+3. Request LLM models to cite their sources to ensure that all documentation is openly available, and all code it has used is either newly generated code or can be referenced to LGPL or more permissible code source.
+4. Do not assume that if LLM can't find how it has inferred code that it is all good. It might be trained on closed source data. In cases like this, always err on the side of caution.

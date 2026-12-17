@@ -92,7 +92,11 @@ NTSYSAPI BOOLEAN WINAPI RtlIsProcessorFeaturePresent(UINT);
 NTSYSAPI int __wine_dbg_output(const char *);
 
 /* Wrapper around wine debug */
-#define CR86CPU_LOGPREFIX "cref86cpu: "
+#define CR86CPU_LOGPREFIX "cref86cpu:log:"
+#define CR86CPU_WARNPREFIX "cref86cpu:warn:"
+#define CR86CPU_ERRPREFIX "cref86cpu:err:"
 #define LOG(x) __wine_dbg_output(CR86CPU_LOGPREFIX x)
+#define WARN(x) __wine_dbg_output(CR86CPU_WARNPREFIX x)
+#define ERR(x) __wine_dbg_output(CR86CPU_ERRPREFIX x)
 
 #endif /* CR86DLL_WOW64_NT_H */

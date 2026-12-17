@@ -56,3 +56,6 @@ dkms.conf
 
 # editor configs
 .zed/
+
+# compiler flags
+compile_flags.txt
