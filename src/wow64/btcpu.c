@@ -52,7 +52,19 @@ void WINAPI BTCpuThreadTerm( HANDLE thread, LONG exit_code )
 
 void WINAPI BTCpuSimulate( void )
 {
-        FIXME( "stub\n" );
+        I386_CONTEXT ctx;
+        NTSTATUS status;
+
+        ctx.ContextFlags = CONTEXT_I386_CONTROL;
+        if (!(status = RtlWow64GetThreadContext( NtCurrentThread(), &ctx )))
+        {
+                FIXME( "can't run guest code yet, eip %08lx esp %08lx\n", ctx.Eip, ctx.Esp );
+                status = STATUS_NOT_IMPLEMENTED;
+        }
+        else ERR( "can't get the guest context: %#lx\n", status );
+
+        /* wow64 will re-call us if we return instead of terminating the process*/
+        NtTerminateProcess( NtCurrentProcess(), status );
 }
 
 void* WINAPI BTCpuGetBopCode( void )

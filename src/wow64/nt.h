@@ -2,9 +2,10 @@
  * Minimal NT and WoW64 definitions used by cref86cpu
  *
  * Selected from Wine's include/minwindef.h, include/winnt.h,
- * include/basetsd.h, include/winternl.h, include/wine/debug.h and
- * include/msvcrt/stdio.h (wine-11.23) and reduced to what will be used
- * by cref86cpu, December 2026
+ * include/basetsd.h, include/winternl.h, include/wine/debug.h,
+ * include/msvcrt/stdio.h, include/ntstatus.h (wine-11.23)
+ * and reduced to what will be used by cref86cpu,
+ * December 2026
  *
  * Copyright 1996 Alexandre Julliard
  * Copyright 1999 Patrik Stridvall
@@ -49,6 +50,8 @@ typedef __WCHAR_TYPE__          WCHAR;
 typedef void                    *HANDLE, *HMODULE, *HINSTANCE;
 typedef LONG                    NTSTATUS;
 
+#define STATUS_NOT_IMPLEMENTED           ((NTSTATUS) 0xC0000002)
+
 #define TRUE    1
 #define FALSE   0
 
@@ -59,6 +62,9 @@ typedef LONG                    NTSTATUS;
 #else
 #define C_ASSERT(e) extern void __C_ASSERT__(int [(e)?1:-1])
 #endif
+
+#define CONTEXT_i386      0x00010000
+#define CONTEXT_I386_CONTROL   (CONTEXT_i386 | 0x0001) /* SS:SP, CS:IP, FLAGS, BP */
 
 /* the 32-bit guest's context (WOW64_CONTEXT) */
 typedef struct _I386_CONTEXT {
@@ -85,7 +91,14 @@ typedef struct _EXCEPTION_POINTERS {
         void *ContextRecord; /* CONTEXT * */
 } EXCEPTION_POINTERS;
 
+/* How Windows calls "this process" and "this thread"
+ * when you don't have their actual PTR
+ */
+#define NtCurrentProcess() ((HANDLE)~(ULONG_PTR)0)
+#define NtCurrentThread()  ((HANDLE)~(ULONG_PTR)1)
+
 /* ntdll.dll imports */
+NTSYSAPI NTSTATUS  WINAPI NtTerminateProcess(HANDLE,LONG);
 NTSYSAPI NTSTATUS WINAPI RtlWow64GetThreadContext(HANDLE, I386_CONTEXT *);
 NTSYSAPI NTSTATUS WINAPI RtlWow64SetThreadContext(HANDLE, const I386_CONTEXT *);
 NTSYSAPI BOOLEAN WINAPI RtlIsProcessorFeaturePresent(UINT);

@@ -1,6 +1,7 @@
 ; see nt.h
 LIBRARY ntdll.dll
 EXPORTS
+        NtTerminateProcess
         RtlIsProcessorFeaturePresent
         RtlWow64GetThreadContext
         RtlWow64SetThreadContext
