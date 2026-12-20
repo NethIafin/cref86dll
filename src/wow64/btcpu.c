@@ -23,102 +23,104 @@
 
 #include "nt.h"
 
+WINE_DEFAULT_DEBUG_CHANNEL(cref86cpu);
+
 BOOL WINAPI DllMain( HINSTANCE inst, DWORD reason, void *reserved )
 {
-	return TRUE;
+        return TRUE;
 }
 
 void WINAPI BTCpuProcessInit( void )
 {
-	LOG( "BTCpuProcessInit\n" );
+        TRACE( "\n" );
 }
 
 void WINAPI BTCpuThreadInit( void )
 {
-	LOG( "BTCpuThreadInit\n" );
+        TRACE( "\n" );
 }
 
 void WINAPI BTCpuProcessTerm( HANDLE handle, BOOL after_terminate, NTSTATUS status )
 {
-	LOG( "BTCpuProcessTerm\n" );
+        TRACE( "%p %d %lx\n", handle, after_terminate, status );
 }
 
 void WINAPI BTCpuThreadTerm( HANDLE thread, LONG exit_code )
 {
-	LOG( "BTCpuThreadTerm\n" );
+        TRACE( "%p %ld\n", thread, exit_code );
 }
 
 void WINAPI BTCpuSimulate( void )
 {
-	LOG( "BTCpuSimulate\n" );
+        FIXME( "stub\n" );
 }
 
 void* WINAPI BTCpuGetBopCode( void )
 {
-	LOG( "BTCpuGetBopCode\n" );
-	return NULL;
+        FIXME( "stub\n" );
+        return NULL;
 }
 
 void* WINAPI __wine_get_unix_opcode( void )
 {
-	LOG( "__wine_get_unix_opcode\n" );
-	return NULL;
+        FIXME( "stub\n" );
+        return NULL;
 }
 
 NTSTATUS WINAPI BTCpuGetContext( HANDLE thread, HANDLE process, void *unknown,
-	I386_CONTEXT *ctx )
+        I386_CONTEXT *ctx )
 {
-	LOG( "BTCpuGetContext\n" );
-	return RtlWow64GetThreadContext( thread, ctx );
+        TRACE( "%p %p %p %p\n", thread, process, unknown, ctx );
+        return RtlWow64GetThreadContext( thread, ctx );
 }
 
 NTSTATUS WINAPI BTCpuSetContext( HANDLE thread, HANDLE process, void *unknown,
-	I386_CONTEXT *ctx )
+        I386_CONTEXT *ctx )
 {
-	LOG( "BTCpuSetContext\n" );
-	return RtlWow64SetThreadContext( thread, ctx );
+        TRACE( "%p %p %p %p\n", thread, process, unknown, ctx );
+        return RtlWow64SetThreadContext( thread, ctx );
 }
 
 NTSTATUS WINAPI BTCpuResetToConsistentState( EXCEPTION_POINTERS *ptrs )
 {
-	LOG( "BTCpuResetToConsistentState\n" );
-	return 0;
+        FIXME( "%p: stub\n", ptrs );
+        return 0;
 }
 
 BOOLEAN WINAPI BTCpuIsProcessorFeaturePresent( UINT feature )
 {
-	LOG( "BTCpuIsProcessorFeaturePresent\n" );
-	return RtlIsProcessorFeaturePresent( feature );
+        TRACE( "%u\n", feature );
+        return RtlIsProcessorFeaturePresent( feature );
 }
 
 void WINAPI BTCpuNotifyMemoryFree( void *addr, SIZE_T size, ULONG type,
-	BOOL is_post, NTSTATUS status )
+        BOOL is_post, NTSTATUS status )
 {
-	LOG( "BTCpuNotifyMemoryFree\n" );
+        FIXME( "%p %#Ix %#lx %d %#lx: stub\n", addr, size, type, is_post, status );
 }
 
-void WINAPI BTCpuNotifyMemoryProtect(void *addr, SIZE_T size, ULONG prot,
-	BOOL is_post, NTSTATUS status)
+void WINAPI BTCpuNotifyMemoryProtect( void *addr, SIZE_T size, ULONG prot,
+        BOOL is_post, NTSTATUS status )
 {
-	LOG("BTCpuNotifyMemoryProtect\n");
+        FIXME( "%p %#Ix %#lx %d %#lx: stub\n", addr, size, prot, is_post, status );
 }
 
 void WINAPI BTCpuNotifyUnmapViewOfSection( void *addr, BOOL is_post, NTSTATUS status )
 {
-	LOG( "BTCpuNotifyUnmapViewOfSection\n" );
+        FIXME( "%p %d %#lx: stub\n", addr, is_post, status );
 }
 
 void WINAPI BTCpuNotifyMemoryDirty( void *addr, SIZE_T size )
 {
-	LOG( "BTCpuNotifyMemoryDirty\n" );
+        FIXME( "%p %#Ix: stub\n", addr, size );
 }
 
 void WINAPI BTCpuFlushInstructionCache2( const void *addr, SIZE_T size )
 {
-	LOG( "BTCpuFlushInstructionCache2\n" );
+        FIXME( "%p %#Ix: stub\n", addr, size );
 }
 
 void WINAPI BTCpuFlushInstructionCacheHeavy( const void *addr, SIZE_T size )
 {
-	LOG( "BTCpuFlushInstructionCacheHeavy\n" );
+        FIXME( "%p %#Ix: stub\n", addr, size );
 }

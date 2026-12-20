@@ -1,7 +1,10 @@
 ; see nt.h
 LIBRARY ntdll.dll
 EXPORTS
-	RtlIsProcessorFeaturePresent
-	RtlWow64GetThreadContext
-	RtlWow64SetThreadContext
-	__wine_dbg_output
+        RtlIsProcessorFeaturePresent
+        RtlWow64GetThreadContext
+        RtlWow64SetThreadContext
+        __wine_dbg_get_channel_flags
+        __wine_dbg_header
+        __wine_dbg_output
+        _vsnprintf

@@ -2,8 +2,9 @@
  * Minimal NT and WoW64 definitions used by cref86cpu
  *
  * Selected from Wine's include/minwindef.h, include/winnt.h,
- * include/basetsd.h, include/winternl.h and include/wine/debug.h
- * (wine-11.23) and reduced to what will be used by cref86cpu, December 2026
+ * include/basetsd.h, include/winternl.h, include/wine/debug.h and
+ * include/msvcrt/stdio.h (wine-11.23) and reduced to what will be used
+ * by cref86cpu, December 2026
  *
  * Copyright 1996 Alexandre Julliard
  * Copyright 1999 Patrik Stridvall
@@ -24,63 +25,64 @@
  * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
  */
 
-/*
- * The CR86CPU_LOGPREFIX and LOG macros at the end of this file are not
- * covered by the license above. To the extent possible under law,
- * Andrii Yukhymchak has waived all copyright and related or neighboring
- * rights to them (CC0 1.0,
- * https://creativecommons.org/publicdomain/zero/1.0/).
- */
-
 #ifndef CR86DLL_WOW64_NT_H
 #define CR86DLL_WOW64_NT_H
 
+#include <stdarg.h>
 #include <stddef.h>
 
 /* x64 has one calling convention; the Windows ones are kept for the names */
 #define WINAPI
 #define NTAPI
-#define NTSYSAPI	__attribute__((dllimport))
+#define NTSYSAPI        __attribute__((dllimport))
 
 /* types (LLP64: long is 32 bits) */
-typedef int			BOOL;
-typedef unsigned char		BOOLEAN, BYTE;
-typedef unsigned short		USHORT, WORD;
-typedef unsigned int		UINT;
-typedef long			LONG;
-typedef unsigned long		ULONG, DWORD;
-typedef long long		LONGLONG;
-typedef unsigned long long	ULONGLONG, ULONG_PTR, UINT_PTR, SIZE_T;
-typedef __WCHAR_TYPE__		WCHAR;
-typedef void			*HANDLE, *HMODULE, *HINSTANCE;
-typedef LONG			NTSTATUS;
+typedef int                     BOOL;
+typedef unsigned char           BOOLEAN, BYTE;
+typedef unsigned short          USHORT, WORD;
+typedef unsigned int            UINT;
+typedef long                    LONG;
+typedef unsigned long           ULONG, DWORD;
+typedef long long               LONGLONG;
+typedef unsigned long long      ULONGLONG, ULONG_PTR, UINT_PTR, SIZE_T;
+typedef __WCHAR_TYPE__          WCHAR;
+typedef void                    *HANDLE, *HMODULE, *HINSTANCE;
+typedef LONG                    NTSTATUS;
 
-#define TRUE	1
-#define FALSE	0
+#define TRUE    1
+#define FALSE   0
+
+#if defined(__STDC_VERSION__) && (__STDC_VERSION__ >= 202311L)
+#define C_ASSERT(e) static_assert(e, #e)
+#elif defined(__STDC_VERSION__) && (__STDC_VERSION__ >= 201112L)
+#define C_ASSERT(e) _Static_assert(e, #e)
+#else
+#define C_ASSERT(e) extern void __C_ASSERT__(int [(e)?1:-1])
+#endif
 
 /* the 32-bit guest's context (WOW64_CONTEXT) */
 typedef struct _I386_CONTEXT {
-	DWORD ContextFlags;
-	DWORD Dr0, Dr1, Dr2, Dr3, Dr6, Dr7;
-	BYTE FloatSave[112];
-	DWORD SegGs, SegFs, SegEs, SegDs;
-	DWORD Edi, Esi, Ebx, Edx, Ecx, Eax;
-	DWORD Ebp, Eip, SegCs, EFlags, Esp, SegSs;
-	BYTE ExtendedRegisters[512];
+        DWORD ContextFlags;
+        DWORD Dr0, Dr1, Dr2, Dr3, Dr6, Dr7;
+        BYTE FloatSave[112];
+        DWORD SegGs, SegFs, SegEs, SegDs;
+        DWORD Edi, Esi, Ebx, Edx, Ecx, Eax;
+        DWORD Ebp, Eip, SegCs, EFlags, Esp, SegSs;
+        BYTE ExtendedRegisters[512];
 } I386_CONTEXT, WOW64_CONTEXT;
 
 typedef struct _EXCEPTION_RECORD {
-	DWORD ExceptionCode;
-	DWORD ExceptionFlags;
-	struct _EXCEPTION_RECORD *ExceptionRecord;
-	void *ExceptionAddress;
-	DWORD NumberParameters;
-	ULONG_PTR ExceptionInformation[15];
+        DWORD ExceptionCode;
+        DWORD ExceptionFlags;
+        struct _EXCEPTION_RECORD *ExceptionRecord;
+        void *ExceptionAddress;
+        DWORD NumberParameters;
+        ULONG_PTR ExceptionInformation[15];
 } EXCEPTION_RECORD;
 
 typedef struct _EXCEPTION_POINTERS {
-	EXCEPTION_RECORD *ExceptionRecord;
-	void *ContextRecord; /* CONTEXT * */
+        EXCEPTION_RECORD *ExceptionRecord;
+        void *ContextRecord; /* CONTEXT * */
 } EXCEPTION_POINTERS;
 
 /* ntdll.dll imports */
@@ -88,15 +90,106 @@ NTSYSAPI NTSTATUS WINAPI RtlWow64GetThreadContext(HANDLE, I386_CONTEXT *);
 NTSYSAPI NTSTATUS WINAPI RtlWow64SetThreadContext(HANDLE, const I386_CONTEXT *);
 NTSYSAPI BOOLEAN WINAPI RtlIsProcessorFeaturePresent(UINT);
 
-/* Wine debug */
-NTSYSAPI int __wine_dbg_output(const char *);
+/* Wine debug channels; ntdll does the output, WINEDEBUG selects it */
+enum __wine_debug_class
+{
+    __WINE_DBCL_FIXME,
+    __WINE_DBCL_ERR,
+    __WINE_DBCL_WARN,
+    __WINE_DBCL_TRACE,
 
-/* Wrapper around wine debug */
-#define CR86CPU_LOGPREFIX "cref86cpu:log:"
-#define CR86CPU_WARNPREFIX "cref86cpu:warn:"
-#define CR86CPU_ERRPREFIX "cref86cpu:err:"
-#define LOG(x) __wine_dbg_output(CR86CPU_LOGPREFIX x)
-#define WARN(x) __wine_dbg_output(CR86CPU_WARNPREFIX x)
-#define ERR(x) __wine_dbg_output(CR86CPU_ERRPREFIX x)
+    __WINE_DBCL_INIT = 7  /* lazy init flag */
+};
+
+struct __wine_debug_channel
+{
+    unsigned char flags;
+    char name[15];
+};
+
+# define __WINE_GET_DEBUGGING_TRACE(dbch) ((dbch)->flags & (1 << __WINE_DBCL_TRACE))
+# define __WINE_GET_DEBUGGING_WARN(dbch)  ((dbch)->flags & (1 << __WINE_DBCL_WARN))
+# define __WINE_GET_DEBUGGING_FIXME(dbch) ((dbch)->flags & (1 << __WINE_DBCL_FIXME))
+
+/* define error macro regardless of what is configured */
+#define __WINE_GET_DEBUGGING_ERR(dbch)  ((dbch)->flags & (1 << __WINE_DBCL_ERR))
+
+#define __WINE_GET_DEBUGGING(dbcl,dbch)  __WINE_GET_DEBUGGING##dbcl(dbch)
+
+#define __WINE_DPRINTF(dbcl,dbch) \
+  do { if(__WINE_GET_DEBUGGING(dbcl,(dbch))) { \
+       struct __wine_debug_channel * const __dbch = (dbch); \
+       const enum __wine_debug_class __dbcl = __WINE_DBCL##dbcl; \
+       __WINE_DBG_LOG
+
+#define __WINE_DBG_LOG(...) \
+   wine_dbg_log( __dbcl, __dbch, __func__, __VA_ARGS__); } } while(0)
+
+#define __WINE_PRINTF_ATTR(fmt,args) __attribute__((format (printf,fmt,args)))
+
+NTSYSAPI unsigned char __wine_dbg_get_channel_flags( struct __wine_debug_channel *channel );
+NTSYSAPI int __wine_dbg_output( const char *str );
+NTSYSAPI int __wine_dbg_header( enum __wine_debug_class cls, struct __wine_debug_channel *channel,
+                                const char *function );
+NTSYSAPI int _vsnprintf(char*,size_t,const char*,va_list) __WINE_PRINTF_ATTR(3, 0);
+
+static int wine_dbg_vprintf( const char *format, va_list args ) __WINE_PRINTF_ATTR(1,0);
+static inline int wine_dbg_vprintf( const char *format, va_list args )
+{
+    char buffer[1024];
+
+    _vsnprintf( buffer, sizeof(buffer), format, args );
+    buffer[sizeof(buffer) - 1] = 0;
+    return __wine_dbg_output( buffer );
+}
+
+static int wine_dbg_vlog( enum __wine_debug_class cls,
+                          struct __wine_debug_channel *channel, const char *func,
+                          const char *format, va_list args ) __WINE_PRINTF_ATTR(4,0);
+static inline int wine_dbg_vlog( enum __wine_debug_class cls,
+                                 struct __wine_debug_channel *channel,
+                                 const char *function, const char *format, va_list args )
+{
+    int ret;
+
+    if (*format == '\1')  /* special magic to avoid standard prefix */
+    {
+        format++;
+        function = NULL;
+    }
+    if ((ret = __wine_dbg_header( cls, channel, function )) != -1) ret += wine_dbg_vprintf( format, args );
+    return ret;
+}
+
+static int wine_dbg_log( enum __wine_debug_class cls,
+                         struct __wine_debug_channel *channel, const char *func,
+                         const char *format, ... ) __WINE_PRINTF_ATTR(4,5);
+static inline int wine_dbg_log( enum __wine_debug_class cls,
+                                struct __wine_debug_channel *channel,
+                                const char *function, const char *format, ... )
+{
+    va_list args;
+    int ret;
+
+    va_start( args, format );
+    ret = wine_dbg_vlog( cls, channel, function, format, args );
+    va_end( args );
+    return ret;
+}
+
+#define WINE_DEFAULT_DEBUG_CHANNEL(ch) \
+    static struct __wine_debug_channel __wine_dbch_##ch = { 0xff, #ch }; \
+    C_ASSERT(sizeof(#ch) <= sizeof(__wine_dbch_##ch.name)); \
+    static struct __wine_debug_channel * const __wine_dbch___default = &__wine_dbch_##ch
+
+#define WINE_TRACE                 __WINE_DPRINTF(_TRACE,__wine_dbch___default)
+#define WINE_WARN                  __WINE_DPRINTF(_WARN,__wine_dbch___default)
+#define WINE_FIXME                 __WINE_DPRINTF(_FIXME,__wine_dbch___default)
+#define WINE_ERR                   __WINE_DPRINTF(_ERR,__wine_dbch___default)
+
+#define TRACE                      WINE_TRACE
+#define WARN                       WINE_WARN
+#define FIXME                      WINE_FIXME
+#define ERR                        WINE_ERR
 
 #endif /* CR86DLL_WOW64_NT_H */
