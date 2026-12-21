@@ -9,3 +9,5 @@ EXPORTS
         __wine_dbg_header
         __wine_dbg_output
         _vsnprintf
+        memcpy
+        memset

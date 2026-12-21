@@ -9,14 +9,18 @@ O=		build/${ARCH}
 WARN=		-Wall -Wextra -Wno-unused-parameter -Wno-sign-compare \
 		-Wno-missing-field-initializers
 
+# The translator core (src/core)
+CORE_SRC=	src/core/decode.c
+CORE_HDR=	src/core/decode.h src/core/x86.h
+
 # cref86cpu.dll (src/wow64). btcpu.c is only a stub until the real btcpu
 # lands.
 #
 # We carry our own copies of the few standard headers we need instead of
 # dragging in a whole package for a couple of includes.
-PE_SRC=		src/wow64/btcpu.c
+PE_SRC=		${CORE_SRC} src/wow64/btcpu.c
 PE_HDR=		src/include/pe/stdarg.h src/include/pe/stdint.h src/include/pe/stddef.h \
-		src/wow64/nt.h
+		src/include/pe/string.h src/wow64/nt.h ${CORE_HDR}
 PE_LIBS=		${O}/pe/libntdll.a
 PE_OBJ=		${PE_SRC:%.c=${O}/obj/%.o}
 PE_DLL=		${O}/cref86cpu.dll
