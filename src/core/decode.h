@@ -48,6 +48,9 @@ enum cr86_opnd
 enum cr86_map
 {
         CR86_MAP_1BYTE,
+        CR86_MAP_0F,
+        CR86_MAP_0F38,
+        CR86_MAP_0F3A,
 };
 
 /* instruction structure */

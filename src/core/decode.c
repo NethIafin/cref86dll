@@ -83,11 +83,19 @@
 #define ZB      D_OPREG(CR86_OPND_GPR8)
 #define ZV      D_OPREG(CR86_OPND_GPR)
 #define ESC     (D_MODRM | D_RM(CR86_OPND_OTHER))       /* x87 */
+#define GV_EB   (D_MODRM | D_REG(CR86_OPND_GPR) | D_RM(CR86_OPND_GPR8))
+#define GD_U    (D_MODRM | D_REG(CR86_OPND_GPR) | D_RM(CR86_OPND_OTHER))
+#define V_EY    (D_MODRM | D_REG(CR86_OPND_OTHER) | D_RM(CR86_OPND_GPR))
+#define V_W     (D_MODRM | D_REG(CR86_OPND_OTHER) | D_RM(CR86_OPND_OTHER))      /* vector registers */
+#define UX      (D_MODRM | D_RM(CR86_OPND_OTHER))       /* ModRM.reg extends the opcode */
+#define RD_CD   (EV_SW | D_MODREG)                      /* a control or debug register and a general one */
+#define MEM     D_MODRM                                 /* a memory operand only */
+#define UD      D_INVALID
 
 #define TRUE 1
 #define FALSE 0
 
-static const uint16_t map_1byte[256] =
+static const uint32_t map_1byte[256] =
 {
         /* 00 add; push es; pop es */
         EB_GB, EV_GV, EB_GB, EV_GV, D_IB, D_IZ, 0, 0,
@@ -154,10 +162,182 @@ static const uint16_t map_1byte[256] =
         0, 0, 0, 0, 0, 0, EB | D_GROUP, EV | D_GROUP,
 };
 
+static const uint32_t map_0f[256] =
+{
+        /* 00 group 6; group 7; lar; lsl; -; syscall; clts; sysret */
+        EV | D_GROUP, MEM | D_GROUP, EV_GV, EV_GV, UD, UD, 0, UD,
+        /* 08 invd; wbinvd; -; ud2; -; prefetch; femms; 3DNow! (an Ib selects the operation) */
+        0, 0, UD, 0, UD, MEM, UD, UD | UX | D_IB,
+        /* 10 movups/movss ...; movhps ... */
+        V_W, V_W, V_W, V_W, V_W, V_W, V_W, V_W,
+        /* 18 group 16 (prefetch); hint nops, MPX, endbr32, rdsspd; nop EV */
+        MEM, EV, EV, EV, EV, EV, EV, EV,
+        /* 20 mov from and to control and debug registers; mov to/from test registers (gone) */
+        RD_CD, RD_CD, RD_CD, RD_CD,
+        UD | MEM, UD | MEM, UD | MEM, UD | MEM,
+        /* 28 movaps; cvtpi2ps/cvtsi2ss; movntps; cvttps2pi/cvttss2si; cvtps2pi/cvtss2si; ucomiss; comiss */
+        V_W, V_W, V_W | D_PFX, V_W, V_W | D_PFX, V_W | D_PFX, V_W, V_W,
+        /* 30 wrmsr; rdtsc; rdmsr; rdpmc; sysenter; sysexit; -; getsec */
+        0, 0, 0, 0, UD, 0, UD, 0,
+        /* 38 three-byte escape; -; three-byte escape; - */
+        0, UD, 0, UD, UD, UD, UD, UD,
+        /* 40 cmovcc */
+        EV_GV, EV_GV, EV_GV, EV_GV, EV_GV, EV_GV, EV_GV, EV_GV,
+        EV_GV, EV_GV, EV_GV, EV_GV, EV_GV, EV_GV, EV_GV, EV_GV,
+        /* 50 movmskps; sqrtps ... maxps */
+        GD_U, V_W, V_W, V_W, V_W, V_W, V_W, V_W,
+        V_W, V_W, V_W, V_W, V_W, V_W, V_W, V_W,
+        /* 60 punpcklbw ... movd Pd/Vd,Ey; movq/movdqa/movdqu */
+        V_W, V_W, V_W, V_W, V_W, V_W, V_W, V_W,
+        V_W, V_W, V_W, V_W, V_W, V_W, V_EY, V_W,
+        /* 70 pshufw/pshufd; groups 12-14 (shifts by Ib); pcmpeq; emms */
+        V_W | D_IB, UX | D_IB, UX | D_IB, UX | D_IB, V_W, V_W, V_W, 0,
+        /* 78 vmread/vmwrite and SSE4a's extrq/insertq; -; haddp; hsubp; movd Ey,Pd/Vd or movq; movq */
+        UD | MEM, UD | MEM, UD, UD, V_W, V_W, V_EY | D_PFX, V_W,
+        /* 80 jcc Jz */
+        D_JZ, D_JZ, D_JZ, D_JZ, D_JZ, D_JZ, D_JZ, D_JZ,
+        D_JZ, D_JZ, D_JZ, D_JZ, D_JZ, D_JZ, D_JZ, D_JZ,
+        /* 90 setcc EB */
+        EB, EB, EB, EB, EB, EB, EB, EB,
+        EB, EB, EB, EB, EB, EB, EB, EB,
+        /* a0 push fs; pop fs; cpuid; bt; shld Ib; shld cl; -; - */
+        0, 0, 0, EV_GV, EV_GV | D_IB, EV_GV, UD, UD,
+        /* a8 push gs; pop gs; rsm; bts; shrd Ib; shrd cl; group 15; imul Gv,EV */
+        0, 0, 0, EV_GV, EV_GV | D_IB, EV_GV, EV | D_GROUP, EV_GV,
+        /* b0 cmpxchg; lss; btr; lfs; lgs; movzx Gv,EB; movzx Gv,Ew */
+        EB_GB, EV_GV, GV_M, EV_GV, GV_M, GV_M, GV_EB, EV_GV,
+        /* b8 popcnt; ud1; group 8 (bt* Ib); btc; bsf/tzcnt; bsr/lzcnt; movsx Gv,EB; movsx Gv,Ew */
+        EV_GV, EV_GV, EV | D_IB | D_GROUP, EV_GV, EV_GV, EV_GV, GV_EB, EV_GV,
+        /* c0 xadd; cmpps; movnti; pinsrw; pextrw; shufps; group 9 */
+        EB_GB, EV_GV, V_W | D_IB, GV_M, V_EY | D_IB, GD_U | D_IB, V_W | D_IB, EV | D_GROUP,
+        /* c8 bswap reg */
+        ZV, ZV, ZV, ZV, ZV, ZV, ZV, ZV,
+        /* d0 addsubp; psrlw ... pmullw; movq/movq2dq/movdq2q; pmovmskb */
+        V_W, V_W, V_W, V_W, V_W, V_W, V_W, GD_U,
+        V_W, V_W, V_W, V_W, V_W, V_W, V_W, V_W,
+        /* e0 pavgb ... cvtpd2dq; movntq ... */
+        V_W, V_W, V_W, V_W, V_W, V_W, V_W, V_W,
+        V_W, V_W, V_W, V_W, V_W, V_W, V_W, V_W,
+        /* f0 lddqu; psllw ... maskmovq; psubb ... paddd; ud0 Gv,EV */
+        V_W, V_W, V_W, V_W, V_W, V_W, V_W, V_W,
+        V_W, V_W, V_W, V_W, V_W, V_W, V_W, EV_GV,
+};
+
+/* 0f 38: every opcode has ModRM and no immediate; most work on vector registers */
+static uint32_t map_0f38_attrs( unsigned int opcode )
+{
+        switch (opcode)
+        {
+        case 0x80:  /* invept, invvpid, invpcid Gy,M */
+        case 0x81:
+        case 0x82:
+        case 0xf5:  /* wrussd My,Gy */
+        case 0xf9:  /* movdiri My,Gy */
+                return GV_M;
+        case 0xf0:  /* movbe Gy,My; crc32 Gd,Eb */
+        case 0xf1:  /* movbe My,Gy; crc32 Gd,Ey */
+                return GV_M | D_PFX;
+        case 0xf6:  /* wrss; adcx; adox */
+                return EV_GV;
+        case 0xf2:  /* VEX only */
+        case 0xf3:
+        case 0xf4:
+        case 0xf7:
+                return UD | MEM;
+        case 0xf8:  /* movdir64b, enqcmd, enqcmds: not run */
+                return UD | MEM;
+        }
+        return V_W;
+}
+
+/* 0f 3a: every opcode has ModRM and an Ib */
+static uint32_t map_0f3a_attrs( unsigned int opcode )
+{
+        switch (opcode)
+        {
+        case 0x14:  /* pextrb Rd/Mb,Vdq,Ib */
+        case 0x15:  /* pextrw Rd/Mw,Vdq,Ib */
+        case 0x16:  /* pextrd Ey,Vdq,Ib */
+        case 0x17:  /* extractps Ed,Vdq,Ib */
+        case 0x20:  /* pinsrb Vdq,Ry/Mb,Ib */
+        case 0x22:  /* pinsrd Vdq,Ey,Ib */
+                return V_EY | D_IB;
+        }
+        return V_W | D_IB;
+}
+
+/* the mandatory prefix of an SSE instruction: the last of f2/f3, else 66 */
+static unsigned int mandatory_prefix( const struct cr86_insn *insn )
+{
+        if (insn->rep) return insn->rep;
+        if (insn->opsize) return X86_PFX_OPSIZE;
+        return 0;
+}
+
+/* the attributes of opcodes whose operands depend on the mandatory prefix */
+static uint32_t prefix_attrs( const struct cr86_insn *insn, uint32_t attrs )
+{
+        unsigned int mp = mandatory_prefix( insn );
+        int scalar = (mp == X86_PFX_REP || mp == X86_PFX_REPNE);
+
+        attrs &= ~(D_REG(3) | D_RM(3));
+        switch ((insn->map << 8) | insn->opcode)
+        {
+        case (CR86_MAP_0F << 8) | 0x2a:  /* cvtsi2ss/sd Vx,Ey; cvtpi2ps/pd Vx,Qpi */
+                return attrs | D_REG(CR86_OPND_OTHER) | D_RM(scalar ? CR86_OPND_GPR : CR86_OPND_OTHER);
+        case (CR86_MAP_0F << 8) | 0x2c:  /* cvttss2si/cvttsd2si Gy,Wx; cvttps2pi/pd2pi Ppi,Wx */
+        case (CR86_MAP_0F << 8) | 0x2d:  /* cvtss2si/cvtsd2si Gy,Wx; cvtps2pi/pd2pi Ppi,Wx */
+                return attrs | D_REG(scalar ? CR86_OPND_GPR : CR86_OPND_OTHER) | D_RM(CR86_OPND_OTHER);
+        case (CR86_MAP_0F << 8) | 0x7e:  /* movd Ey,Pd/Vd; f3: movq Vq,Wq */
+                if (mp == X86_PFX_REP) return attrs | D_REG(CR86_OPND_OTHER) | D_RM(CR86_OPND_OTHER);
+                return attrs | D_REG(CR86_OPND_OTHER) | D_RM(CR86_OPND_GPR);
+        case (CR86_MAP_0F38 << 8) | 0xf0:  /* f2: crc32 Gd,Eb */
+                if (mp == X86_PFX_REPNE) return attrs | D_REG(CR86_OPND_GPR) | D_RM(CR86_OPND_GPR8);
+                return attrs | D_REG(CR86_OPND_GPR);
+        case (CR86_MAP_0F38 << 8) | 0xf1:  /* f2: crc32 Gd,Ey */
+                if (mp == X86_PFX_REPNE) return attrs | D_REG(CR86_OPND_GPR) | D_RM(CR86_OPND_GPR);
+                return attrs | D_REG(CR86_OPND_GPR);
+        }
+        return attrs;
+}
+
 /* the attributes of opcodes whose ModRM.reg is part of the opcode */
-static uint16_t group_attrs( const struct cr86_insn *insn, unsigned int modrm, uint16_t attrs )
+static uint32_t group_attrs_0f( const struct cr86_insn *insn, unsigned int modrm, uint32_t attrs )
+{
+        unsigned int mod = X86_MODRM_MOD( modrm ), reg = X86_MODRM_REG( modrm );
+
+        switch (insn->opcode)
+        {
+        case 0x00:  /* sldt; str; lldt; ltr; verr; verw */
+                if (reg > 5) attrs |= D_INVALID;
+                break;
+        case 0x01:  /* sgdt ...; register forms are fixed encodings, smsw and lmsw aside */
+                if (mod == 3 && (reg == 4 || reg == 6)) attrs |= D_RM(CR86_OPND_GPR);
+                if (modrm == 0xf8) attrs |= D_INVALID;  /* swapgs: 64-bit mode only */
+                if (modrm >= 0xec && modrm <= 0xef && mandatory_prefix( insn ) == X86_PFX_REP)
+                        attrs |= D_INVALID;  /* uiret, testui, clui, stui: 64-bit mode only */
+                break;
+        case 0xae:  /* fxsave ... clflush; fences; f3 with mod 3: rd/wr fs/gs base, ptwrite ... */
+                if (mod == 3 && reg < 4 && mandatory_prefix( insn ) == X86_PFX_REP)
+                        attrs |= D_INVALID;  /* rdfsbase ... wrgsbase: 64-bit mode only */
+                break;
+        case 0xba:  /* bt, bts, btr, btc Ev,Ib */
+                if (reg < 4) attrs |= D_INVALID;
+                break;
+        case 0xc7:  /* cmpxchg8b ...; rdrand, rdseed, rdpid */
+                if (mod == 3 && reg == 6 && mandatory_prefix( insn ) == X86_PFX_REP)
+                        attrs |= D_INVALID;  /* senduipi: 64-bit mode only */
+                break;
+        }
+        return attrs;
+}
+
+/* the attributes of opcodes whose ModRM.reg is part of the opcode */
+static uint32_t group_attrs( const struct cr86_insn *insn, unsigned int modrm, uint32_t attrs )
 {
         unsigned int reg = X86_MODRM_REG( modrm );
+
+        if (insn->map == CR86_MAP_0F) return group_attrs_0f( insn, modrm, attrs );
 
         switch (insn->opcode)
         {
@@ -338,12 +518,13 @@ static int decode_immediates( struct cr86_insn *insn, const uint8_t *code, unsig
 int cr86_decode( struct cr86_insn *insn, const uint8_t *code, unsigned int avail, uint32_t eip )
 {
         unsigned int pos = 0;
-        uint16_t attrs;
+        uint32_t attrs;
         int status;
 
         memset( insn, 0, sizeof(*insn) );
         insn->eip = eip;
 
+        /* keep decoding prefixes until done */
         for (;;)
         {
                 if ((status = need( pos, 1, avail ))) return status;
@@ -352,18 +533,44 @@ int cr86_decode( struct cr86_insn *insn, const uint8_t *code, unsigned int avail
         }
         insn->prefixes = pos;
 
-        insn->map = CR86_MAP_1BYTE;
+        /* extended opcodes */
+        if (code[pos] == X86_ESC_0F)
+        {
+                pos++;
+                if ((status = need( pos, 1, avail ))) return status;
+                /* extended-extended opcodes (fun!) */
+                if (code[pos] == X86_ESC_0F38 || code[pos] == X86_ESC_0F3A)
+                {
+                        insn->map = code[pos] == X86_ESC_0F38 ? CR86_MAP_0F38 : CR86_MAP_0F3A;
+                        pos++;
+                        if ((status = need( pos, 1, avail ))) return status;
+                }
+                else insn->map = CR86_MAP_0F;
+        }
+        else
+        {
+                insn->map = CR86_MAP_1BYTE;
+        }
+
         insn->opcode_pos = pos;
         insn->opcode = code[pos++];
-        attrs = map_1byte[insn->opcode];
-        /* the two-byte opcode map isn't decoded yet */
-        if (insn->opcode == X86_ESC_0F) attrs = D_INVALID;
+
+        /* different kinds of opcode sizes */
+        switch (insn->map)
+        {
+        case CR86_MAP_1BYTE: attrs = map_1byte[insn->opcode]; break;
+        case CR86_MAP_0F:    attrs = map_0f[insn->opcode]; break;
+        case CR86_MAP_0F38:  attrs = map_0f38_attrs( insn->opcode ); break;
+        /* I might have issues if I default to 0f3a, but it's fine */
+        default:             attrs = map_0f3a_attrs( insn->opcode ); break;
+        }
+        if (attrs & D_PFX) attrs = prefix_attrs( insn, attrs );
 
         if (attrs & D_MODRM)
         {
                 if ((status = need( pos, 1, avail ))) return status;
                 insn->modrm_pos = pos;
-                insn->mod = X86_MODRM_MOD( code[pos] );
+                insn->mod = (attrs & D_MODREG) ? 3 : X86_MODRM_MOD( code[pos] );
                 insn->reg = X86_MODRM_REG( code[pos] );
                 insn->rm = X86_MODRM_RM( code[pos] );
                 if (attrs & D_GROUP) attrs = group_attrs( insn, code[pos], attrs );
