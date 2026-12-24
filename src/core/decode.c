@@ -72,6 +72,7 @@
 #define D_GET_REG(a)    (((a) >> 5) & 3)
 #define D_GET_RM(a)     (((a) >> 7) & 3)
 #define D_GET_OPREG(a)  (((a) >> 9) & 3)
+#define D_GET_VVVV(a)   (((a) >> 16) & 3)
 
 /* operand forms, in the notation of the SDM's opcode maps */
 #define EB_GB   (D_MODRM | D_REG(CR86_OPND_GPR8) | D_RM(CR86_OPND_GPR8))
@@ -266,9 +267,11 @@ static uint32_t map_0f3a_attrs( unsigned int opcode )
         return V_W | D_IB;
 }
 
-/* the mandatory prefix of an SSE instruction: the last of f2/f3, else 66 */
+/* the mandatory prefix of an SSE instruction: the last of f2/f3, else 66
+ * also VEX's pp field */
 static unsigned int mandatory_prefix( const struct cr86_insn *insn )
 {
+        if (insn->vex) return insn->vex_pp;
         if (insn->rep) return insn->rep;
         if (insn->opsize) return X86_PFX_OPSIZE;
         return 0;
@@ -332,6 +335,24 @@ static uint32_t group_attrs_0f( const struct cr86_insn *insn, unsigned int modrm
         return attrs;
 }
 
+/* VEX encodings whose operands differ from the legacy ones of the opcode */
+static uint32_t vex_attrs( const struct cr86_insn *insn, uint32_t attrs )
+{
+        switch ((insn->map << 8) | insn->opcode)
+        {
+        case (CR86_MAP_0F38 << 8) | 0xf2:  /* andn Gy,By,Ey */
+        case (CR86_MAP_0F38 << 8) | 0xf5:  /* bzhi Gy,Ey,By; pdep, pext Gy,By,Ey */
+        case (CR86_MAP_0F38 << 8) | 0xf6:  /* mulx By,Gy,rDX,Ey */
+        case (CR86_MAP_0F38 << 8) | 0xf7:  /* bextr Gy,Ey,By; shlx, sarx, shrx */
+                return EV_GV | D_VVVV(CR86_OPND_GPR);
+        case (CR86_MAP_0F38 << 8) | 0xf3:  /* group 17: blsr, blsmsk, blsi By,Ey */
+                return EV | D_VVVV(CR86_OPND_GPR);
+        case (CR86_MAP_0F3A << 8) | 0xf0:  /* rorx Gy,Ey,Ib */
+                return EV_GV | D_IB;
+        }
+        return attrs | D_VVVV(CR86_OPND_OTHER);
+}
+
 /* the attributes of opcodes whose ModRM.reg is part of the opcode */
 static uint32_t group_attrs( const struct cr86_insn *insn, unsigned int modrm, uint32_t attrs )
 {
@@ -390,6 +411,58 @@ static int32_t sign_extend( uint32_t val, unsigned int size )
         unsigned int shift = 32 - 8 * size;
 
         return (int32_t)(val << shift) >> shift;
+}
+
+/* a VEX prefix at *pos, or an EVEX one (invalid)
+ * the map goes into insn->map */
+static int decode_vex( struct cr86_insn *insn, const uint8_t *code, unsigned int avail,
+        unsigned int *pos, int *invalid )
+{
+        static const uint8_t pp_prefix[4] = { 0, X86_PFX_OPSIZE, X86_PFX_REP, X86_PFX_REPNE };
+        unsigned int p = *pos, mmmmm, wvvvvlpp;
+        int status;
+
+        switch (code[p])
+        {
+        case X86_VEX2:  /* R vvvv L pp */
+                insn->vex = 2;
+                mmmmm = 1;
+                break;
+        case X86_VEX3:  /* R X B mmmmm, W vvvv L pp */
+                insn->vex = 3;
+                mmmmm = code[p + 1] & 0x1f;
+                break;
+        default:  /* EVEX: P0 (R X B R' 0 mmm), P1 (W vvvv 1 pp), P2 */
+                insn->vex = 4;
+                mmmmm = code[p + 1] & 7;
+                *invalid = 1;  /* AVX-512 isn't run - needs more testing */
+                break;
+        }
+        if ((status = need( p, insn->vex + 1, avail ))) return status;
+
+        wvvvvlpp = code[p + (insn->vex == 2 ? 1 : 2)];
+        /* split it up so it is easier to work with later
+         * this below is just binary separation logic
+         */
+        insn->vex_w = insn->vex == 2 ? 0 : wvvvvlpp >> 7;
+        insn->vex_vvvv = (~wvvvvlpp >> 3) & 7;
+        insn->vex_l = (wvvvvlpp >> 2) & 1;
+        insn->vex_pp = pp_prefix[wvvvvlpp & 3];
+
+        switch (mmmmm)
+        {
+        case 1: insn->map = CR86_MAP_0F; break;
+        case 2: insn->map = CR86_MAP_0F38; break;
+        case 3: insn->map = CR86_MAP_0F3A; break;
+        default:
+                insn->map = CR86_MAP_0F;
+                *invalid = 1;
+                break;
+        }
+        /* VEX after 66, f2, f3 or lock raises #UD */
+        if (insn->opsize || insn->rep || insn->lock) *invalid = 1;
+        *pos = p + insn->vex;
+        return CR86_DECODE_OK;
 }
 
 static int decode_prefix( struct cr86_insn *insn, uint8_t byte )
@@ -519,7 +592,7 @@ int cr86_decode( struct cr86_insn *insn, const uint8_t *code, unsigned int avail
 {
         unsigned int pos = 0;
         uint32_t attrs;
-        int status;
+        int status, invalid = 0;
 
         memset( insn, 0, sizeof(*insn) );
         insn->eip = eip;
@@ -533,8 +606,17 @@ int cr86_decode( struct cr86_insn *insn, const uint8_t *code, unsigned int avail
         }
         insn->prefixes = pos;
 
-        /* extended opcodes */
-        if (code[pos] == X86_ESC_0F)
+        if (code[pos] == X86_VEX3 || code[pos] == X86_VEX2 || code[pos] == X86_EVEX)
+        {
+                if ((status = need( pos, 2, avail ))) return status;
+                if (X86_MODRM_MOD( code[pos + 1] ) == 3 &&
+                    (status = decode_vex( insn, code, avail, &pos, &invalid )))
+                        return status;
+        }
+        /* extended opcodes w/o VEX
+         * VEX is skipped because it already sets correct map
+         */
+        if (!insn->vex && code[pos] == X86_ESC_0F)
         {
                 pos++;
                 if ((status = need( pos, 1, avail ))) return status;
@@ -547,7 +629,7 @@ int cr86_decode( struct cr86_insn *insn, const uint8_t *code, unsigned int avail
                 }
                 else insn->map = CR86_MAP_0F;
         }
-        else
+        else if (!insn->vex)
         {
                 insn->map = CR86_MAP_1BYTE;
         }
@@ -564,6 +646,7 @@ int cr86_decode( struct cr86_insn *insn, const uint8_t *code, unsigned int avail
         /* I might have issues if I default to 0f3a, but it's fine */
         default:             attrs = map_0f3a_attrs( insn->opcode ); break;
         }
+        if (insn->vex) attrs = vex_attrs( insn, attrs );
         if (attrs & D_PFX) attrs = prefix_attrs( insn, attrs );
 
         if (attrs & D_MODRM)
@@ -585,6 +668,7 @@ int cr86_decode( struct cr86_insn *insn, const uint8_t *code, unsigned int avail
         insn->reg_opnd = D_GET_REG( attrs );
         insn->rm_opnd = D_GET_RM( attrs );
         insn->opreg_opnd = D_GET_OPREG( attrs );
-        insn->invalid = !!(attrs & D_INVALID);
+        insn->vvvv_opnd = D_GET_VVVV( attrs );
+        insn->invalid = invalid || (attrs & D_INVALID);
         return CR86_DECODE_OK;
 }

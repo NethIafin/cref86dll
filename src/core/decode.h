@@ -72,6 +72,16 @@ struct cr86_insn
         uint8_t opcode;
         uint8_t opcode_pos;
 
+        /* VEX: vex is the prefix's length (2 or 3; 4 for EVEX, which is
+         * invalid), 0 without one.
+         * 32-bit mode has eight registers: R, X, B are unused
+         * the top bit of vvvv won't select any */
+        uint8_t vex;
+        uint8_t vex_w;
+        uint8_t vex_l;
+        uint8_t vex_pp;         /* as the prefix it stands for: 0, 66, f3 or f2 */
+        uint8_t vex_vvvv;       /* the extra register operand, 0-7 */
+
         /* ModRM; modrm_pos is 0 if there is none */
         uint8_t modrm_pos;
         uint8_t mod, reg, rm;
@@ -93,6 +103,7 @@ struct cr86_insn
         uint8_t reg_opnd;
         uint8_t rm_opnd;
         uint8_t opreg_opnd;
+        uint8_t vvvv_opnd;
 
         /* if this is TRUE - instruction failed to decode */
         uint8_t invalid;

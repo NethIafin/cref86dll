@@ -45,6 +45,12 @@
 #define X86_ESC_0F38    0x38
 #define X86_ESC_0F3A    0x3a
 
+/* VEX and EVEX prefixes; in 32-bit mode only when the next byte has mod 3,
+ * else these are les, lds and bound */
+#define X86_VEX3        0xc4
+#define X86_VEX2        0xc5
+#define X86_EVEX        0x62
+
 /* ModRM and SIB fields */
 #define X86_MODRM_MOD(b)        ((b) >> 6)
 #define X86_MODRM_REG(b)        (((b) >> 3) & 7)
