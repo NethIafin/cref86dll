@@ -51,6 +51,23 @@
 #define X86_VEX2        0xc5
 #define X86_EVEX        0x62
 
+/* general registers in the way Intel orders them
+ * row 2 requires respective REX bit to be set
+ */
+enum x86_reg
+{
+        X86_RAX, X86_RCX, X86_RDX, X86_RBX, X86_RSP, X86_RBP, X86_RSI, X86_RDI,
+        X86_R8, X86_R9, X86_R10, X86_R11, X86_R12, X86_R13, X86_R14, X86_R15,
+        X86_NOREG = -1
+};
+
+/* REX prefix bits */
+#define X86_REX         0x40
+#define X86_REX_W       0x08    /* 64-bit operand size */
+#define X86_REX_R       0x04    /* extends ModRM.reg */
+#define X86_REX_X       0x02    /* extends SIB.index */
+#define X86_REX_B       0x01    /* extends ModRM.rm, SIB.base or the opcode's register */
+
 /* ModRM and SIB fields */
 #define X86_MODRM_MOD(b)        ((b) >> 6)
 #define X86_MODRM_REG(b)        (((b) >> 3) & 7)
@@ -58,5 +75,21 @@
 #define X86_SIB_SCALE(b)        ((b) >> 6)
 #define X86_SIB_INDEX(b)        (((b) >> 3) & 7)
 #define X86_SIB_BASE(b)         ((b) & 7)
+#define X86_MODRM(mod, reg, rm) (((mod) << 6) | (((reg) & 7) << 3) | ((rm) & 7))
+#define X86_SIB(ss, idx, base)  (((ss) << 6) | (((idx) & 7) << 3) | ((base) & 7))
+
+/* Opcodes used globally
+ * *_B means base
+ */
+#define OP_JCC_REL8_B   0x70
+#define OP_CALL_REL32   0xe8
+#define OP_JMP_REL32    0xe9
+#define OP_JMP_REL8     0xeb
+
+/* Extended opcodes used globally
+ * 0x0f block
+ * *_B means base
+ */
+#define OP_JCC_REL32_B   0x80
 
 #endif /* CR86_CORE_X86_H */

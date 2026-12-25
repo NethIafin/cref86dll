@@ -10,8 +10,8 @@ WARN=		-Wall -Wextra -Wno-unused-parameter -Wno-sign-compare \
 		-Wno-missing-field-initializers
 
 # The translator core (src/core)
-CORE_SRC=	src/core/decode.c
-CORE_HDR=	src/core/decode.h src/core/x86.h
+CORE_SRC=	src/core/decode.c src/core/emit.c
+CORE_HDR=	src/core/decode.h src/core/emit.h src/core/x86.h
 
 # cref86cpu.dll (src/wow64). btcpu.c is only a stub until the real btcpu
 # lands.
