@@ -45,12 +45,23 @@ typedef unsigned int            UINT;
 typedef long                    LONG;
 typedef unsigned long           ULONG, DWORD;
 typedef long long               LONGLONG;
-typedef unsigned long long      ULONGLONG, ULONG_PTR, UINT_PTR, SIZE_T;
+typedef unsigned long long      ULONGLONG, ULONG_PTR, UINT_PTR, SIZE_T, DWORD64;
 typedef __WCHAR_TYPE__          WCHAR;
 typedef void                    *HANDLE, *HMODULE, *HINSTANCE;
 typedef LONG                    NTSTATUS;
+typedef DWORD                   ACCESS_MASK;
 
 #define STATUS_NOT_IMPLEMENTED           ((NTSTATUS) 0xC0000002)
+#define STATUS_INVALID_PARAMETER         ((NTSTATUS) 0xC000000D)
+#define STATUS_NO_MEMORY                 ((NTSTATUS) 0xC0000017)
+
+typedef union _LARGE_INTEGER {
+    struct {
+        DWORD    LowPart;
+        LONG     HighPart;
+    } u;
+    LONGLONG QuadPart;
+} LARGE_INTEGER, *PLARGE_INTEGER;
 
 #define TRUE    1
 #define FALSE   0
@@ -91,6 +102,46 @@ typedef struct _EXCEPTION_POINTERS {
         void *ContextRecord; /* CONTEXT * */
 } EXCEPTION_POINTERS;
 
+/* memory and sections */
+#define PAGE_READWRITE                  0x00000004
+#define PAGE_EXECUTE_READ               0x00000020
+#define PAGE_EXECUTE_READWRITE          0x00000040
+#define SEC_COMMIT              0x08000000
+#define SECTION_MAP_WRITE          0x0002
+#define SECTION_MAP_READ           0x0004
+#define SECTION_MAP_EXECUTE        0x0008
+
+typedef struct _MEM_ADDRESS_REQUIREMENTS
+{
+  void      *LowestStartingAddress;
+  void      *HighestEndingAddress;
+  SIZE_T     Alignment;
+} MEM_ADDRESS_REQUIREMENTS, *PMEM_ADDRESS_REQUIREMENTS;
+
+#define MEM_EXTENDED_PARAMETER_TYPE_BITS 8
+
+typedef enum MEM_EXTENDED_PARAMETER_TYPE {
+    MemExtendedParameterInvalidType = 0,
+    MemExtendedParameterAddressRequirements,
+} MEM_EXTENDED_PARAMETER_TYPE;
+
+typedef struct __attribute__((aligned(8))) MEM_EXTENDED_PARAMETER {
+    struct
+    {
+        DWORD64 Type : MEM_EXTENDED_PARAMETER_TYPE_BITS;
+        DWORD64 Reserved : 64 - MEM_EXTENDED_PARAMETER_TYPE_BITS;
+    };
+
+    union
+    {
+        DWORD64 ULong64;
+        void *Pointer;
+        SIZE_T Size;
+        HANDLE Handle;
+        DWORD ULong;
+    };
+} MEM_EXTENDED_PARAMETER, *PMEM_EXTENDED_PARAMETER;
+
 /* How Windows calls "this process" and "this thread"
  * when you don't have their actual PTR
  */
@@ -98,7 +149,11 @@ typedef struct _EXCEPTION_POINTERS {
 #define NtCurrentThread()  ((HANDLE)~(ULONG_PTR)1)
 
 /* ntdll.dll imports */
+NTSYSAPI NTSTATUS  WINAPI NtClose(HANDLE);
+NTSYSAPI NTSTATUS  WINAPI NtCreateSection(HANDLE*,ACCESS_MASK,const void*,const LARGE_INTEGER*,ULONG,ULONG,HANDLE);
+NTSYSAPI NTSTATUS  WINAPI NtMapViewOfSectionEx(HANDLE,HANDLE,void**,const LARGE_INTEGER*,SIZE_T*,ULONG,ULONG,MEM_EXTENDED_PARAMETER*,ULONG);
 NTSYSAPI NTSTATUS  WINAPI NtTerminateProcess(HANDLE,LONG);
+NTSYSAPI NTSTATUS  WINAPI NtUnmapViewOfSection(HANDLE,void*);
 NTSYSAPI NTSTATUS WINAPI RtlWow64GetThreadContext(HANDLE, I386_CONTEXT *);
 NTSYSAPI NTSTATUS WINAPI RtlWow64SetThreadContext(HANDLE, const I386_CONTEXT *);
 NTSYSAPI BOOLEAN WINAPI RtlIsProcessorFeaturePresent(UINT);

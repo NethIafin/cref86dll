@@ -22,8 +22,11 @@
  */
 
 #include "nt.h"
+#include "cache.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(cref86cpu);
+
+#define CODE_CACHE_SIZE (512 << 20)
 
 BOOL WINAPI DllMain( HINSTANCE inst, DWORD reason, void *reserved )
 {
@@ -33,6 +36,12 @@ BOOL WINAPI DllMain( HINSTANCE inst, DWORD reason, void *reserved )
 void WINAPI BTCpuProcessInit( void )
 {
         TRACE( "\n" );
+
+        if (cr86_cache_init( CODE_CACHE_SIZE ))
+        {
+                ERR( "no code cache\n" );
+                NtTerminateProcess( NtCurrentProcess(), STATUS_NO_MEMORY );
+        }
 }
 
 void WINAPI BTCpuThreadInit( void )

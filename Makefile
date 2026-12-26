@@ -10,15 +10,16 @@ WARN=		-Wall -Wextra -Wno-unused-parameter -Wno-sign-compare \
 		-Wno-missing-field-initializers
 
 # The translator core (src/core)
-CORE_SRC=	src/core/decode.c src/core/emit.c
-CORE_HDR=	src/core/decode.h src/core/emit.h src/core/x86.h
+CORE_SRC=	src/core/cache.c src/core/decode.c src/core/emit.c
+CORE_HDR=	src/core/cache.h src/core/decode.h src/core/emit.h src/core/os.h \
+		src/core/x86.h
 
 # cref86cpu.dll (src/wow64). btcpu.c is only a stub until the real btcpu
 # lands.
 #
 # We carry our own copies of the few standard headers we need instead of
 # dragging in a whole package for a couple of includes.
-PE_SRC=		${CORE_SRC} src/wow64/btcpu.c
+PE_SRC=		${CORE_SRC} src/wow64/btcpu.c src/wow64/os.c
 PE_HDR=		src/include/pe/stdarg.h src/include/pe/stdint.h src/include/pe/stddef.h \
 		src/include/pe/string.h src/wow64/nt.h ${CORE_HDR}
 PE_LIBS=		${O}/pe/libntdll.a
@@ -29,7 +30,7 @@ PE_DLL_DEF=		src/wow64/cref86cpu.def
 
 PE_TRIPLE=	x86_64-windows
 PE_CFLAGS?=	-O2 -gdwarf-4
-PE_CPPFLAGS=	-nostdinc -isystem src/include/pe
+PE_CPPFLAGS=	-nostdinc -isystem src/include/pe -Isrc/core
 PE_LDFLAGS=	-fuse-ld=lld -nostdlib -shared \
 		-Wl,-noimplib -Wl,-entry:DllMain -Wl,-subsystem:console \
 		-Wl,-filealign:0x1000 -Wl,-align:0x1000 -Wl,-driver \
