@@ -2,14 +2,15 @@
  * Minimal NT and WoW64 definitions used by cref86cpu
  *
  * Selected from Wine's include/minwindef.h, include/winnt.h,
- * include/basetsd.h, include/winternl.h, include/wine/debug.h,
- * include/msvcrt/stdio.h, include/ntstatus.h (wine-11.23)
- * and reduced to what will be used by cref86cpu,
- * December 2026
+ * include/basetsd.h, include/winternl.h, include/ntstatus.h,
+ * include/wine/debug.h and include/msvcrt/stdio.h (wine-11.23; NtCurrentTeb
+ * for OpenBSD from the OpenBSD fork of Wine) and reduced to what will be
+ * used by cref86cpu, December 2026
  *
  * Copyright 1996 Alexandre Julliard
  * Copyright 1999 Patrik Stridvall
  * Copyright (C) the Wine project
+ * Copyright 2026 Andrii Yukhymchak (NtCurrentTeb update for OpenBSD)
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -103,6 +104,9 @@ typedef struct _EXCEPTION_POINTERS {
 } EXCEPTION_POINTERS;
 
 /* memory and sections */
+#define MEM_COMMIT               0x00001000
+#define MEM_RESERVE              0x00002000
+#define MEM_RELEASE               0x00008000
 #define PAGE_READWRITE                  0x00000004
 #define PAGE_EXECUTE_READ               0x00000020
 #define PAGE_EXECUTE_READWRITE          0x00000040
@@ -142,6 +146,38 @@ typedef struct __attribute__((aligned(8))) MEM_EXTENDED_PARAMETER {
     };
 } MEM_EXTENDED_PARAMETER, *PMEM_EXTENDED_PARAMETER;
 
+/* the 64-bit TEB
+ * Most of the things are useless for us,
+ * while TLS slots is where we park our guest cpu
+ */
+typedef struct _TEB
+{
+        BYTE Reserved[0x1480];
+        void *TlsSlots[64];
+} TEB;
+C_ASSERT( offsetof(TEB, TlsSlots) == 0x1480 );
+
+#define __WINE_OPENBSD_TEB_TLS_OFFSET (-0x20LL)
+
+#if defined(__x86_64__) && defined(__WINE_OPENBSD_GS_REPLACE)
+static inline TEB * WINAPI NtCurrentTeb(void)
+{
+    TEB *teb;
+    __asm__("movq %%fs:(%1),%0" : "=r" (teb) : "r" (__WINE_OPENBSD_TEB_TLS_OFFSET));
+    return teb;
+}
+/* mostly so I can keep running tests on my local Linux machine */
+#else
+static inline TEB * WINAPI NtCurrentTeb(void)
+{
+    TEB *teb;
+    __asm__("movq %%gs:0x30,%0" : "=r" (teb));
+    return teb;
+}
+#endif
+
+#define IMAGE_FILE_MACHINE_I386         0x014c
+
 /* How Windows calls "this process" and "this thread"
  * when you don't have their actual PTR
  */
@@ -149,11 +185,14 @@ typedef struct __attribute__((aligned(8))) MEM_EXTENDED_PARAMETER {
 #define NtCurrentThread()  ((HANDLE)~(ULONG_PTR)1)
 
 /* ntdll.dll imports */
+NTSYSAPI NTSTATUS  WINAPI NtAllocateVirtualMemoryEx(HANDLE,void**,SIZE_T*,ULONG,ULONG,MEM_EXTENDED_PARAMETER*,ULONG);
 NTSYSAPI NTSTATUS  WINAPI NtClose(HANDLE);
 NTSYSAPI NTSTATUS  WINAPI NtCreateSection(HANDLE*,ACCESS_MASK,const void*,const LARGE_INTEGER*,ULONG,ULONG,HANDLE);
+NTSYSAPI NTSTATUS  WINAPI NtFreeVirtualMemory(HANDLE,void**,SIZE_T*,ULONG);
 NTSYSAPI NTSTATUS  WINAPI NtMapViewOfSectionEx(HANDLE,HANDLE,void**,const LARGE_INTEGER*,SIZE_T*,ULONG,ULONG,MEM_EXTENDED_PARAMETER*,ULONG);
 NTSYSAPI NTSTATUS  WINAPI NtTerminateProcess(HANDLE,LONG);
 NTSYSAPI NTSTATUS  WINAPI NtUnmapViewOfSection(HANDLE,void*);
+NTSYSAPI NTSTATUS  WINAPI RtlWow64GetCurrentCpuArea(USHORT*,void**,void**);
 NTSYSAPI NTSTATUS WINAPI RtlWow64GetThreadContext(HANDLE, I386_CONTEXT *);
 NTSYSAPI NTSTATUS WINAPI RtlWow64SetThreadContext(HANDLE, const I386_CONTEXT *);
 NTSYSAPI BOOLEAN WINAPI RtlIsProcessorFeaturePresent(UINT);

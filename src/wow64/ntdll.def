@@ -1,12 +1,15 @@
 ; see nt.h
 LIBRARY ntdll.dll
 EXPORTS
+        NtAllocateVirtualMemoryEx
         NtClose
         NtCreateSection
+        NtFreeVirtualMemory
         NtMapViewOfSectionEx
         NtTerminateProcess
         NtUnmapViewOfSection
         RtlIsProcessorFeaturePresent
+        RtlWow64GetCurrentCpuArea
         RtlWow64GetThreadContext
         RtlWow64SetThreadContext
         __wine_dbg_get_channel_flags

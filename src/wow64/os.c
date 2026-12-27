@@ -46,6 +46,28 @@ static NTSTATUS map_view( HANDLE section, SIZE_T size, ULONG protect, void **add
         return status;
 }
 
+void *cr86_os_alloc( size_t size )
+{
+        MEM_EXTENDED_PARAMETER param = { 0 };
+        SIZE_T alloc_size = size;
+        void *ptr = NULL;
+        NTSTATUS status;
+
+        param.Type = MemExtendedParameterAddressRequirements;
+        param.Pointer = &above_4gb;
+        status = NtAllocateVirtualMemoryEx( NtCurrentProcess(), &ptr, &alloc_size, MEM_RESERVE | MEM_COMMIT,
+                PAGE_READWRITE, &param, 1 );
+
+        return status ? NULL : ptr;
+}
+
+void cr86_os_free( void *ptr )
+{
+        SIZE_T size = 0;
+
+        NtFreeVirtualMemory( NtCurrentProcess(), &ptr, &size, MEM_RELEASE );
+}
+
 int cr86_os_map_code( size_t size, uint8_t **rw, uint8_t **rx )
 {
         LARGE_INTEGER max;

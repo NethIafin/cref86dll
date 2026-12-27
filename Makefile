@@ -11,8 +11,8 @@ WARN=		-Wall -Wextra -Wno-unused-parameter -Wno-sign-compare \
 
 # The translator core (src/core)
 CORE_SRC=	src/core/cache.c src/core/decode.c src/core/emit.c
-CORE_HDR=	src/core/cache.h src/core/decode.h src/core/emit.h src/core/os.h \
-		src/core/x86.h
+CORE_HDR=	src/core/cache.h src/core/cpu.h src/core/decode.h src/core/emit.h \
+		src/core/os.h src/core/x86.h
 
 # cref86cpu.dll (src/wow64). btcpu.c is only a stub until the real btcpu
 # lands.
@@ -31,6 +31,14 @@ PE_DLL_DEF=		src/wow64/cref86cpu.def
 PE_TRIPLE=	x86_64-windows
 PE_CFLAGS?=	-O2 -gdwarf-4
 PE_CPPFLAGS=	-nostdinc -isystem src/include/pe -Isrc/core
+
+# The OpenBSD fork of Wine finds the TEB at %fs:-0x20 instead of %gs:0x30
+# (its include/winnt.h); build for it when building on OpenBSD.
+OS!=		uname -s
+.if ${OS} == "OpenBSD"
+PE_DEFS?=	-D__WINE_OPENBSD_GS_REPLACE
+.endif
+
 PE_LDFLAGS=	-fuse-ld=lld -nostdlib -shared \
 		-Wl,-noimplib -Wl,-entry:DllMain -Wl,-subsystem:console \
 		-Wl,-filealign:0x1000 -Wl,-align:0x1000 -Wl,-driver \
@@ -58,7 +66,7 @@ dll: ${PE_DLL}
 ${s:%.c=${O}/obj/%.o}: ${s} ${PE_HDR} Makefile
 	@mkdir -p ${.TARGET:H}
 	${PE_CC} --target=${PE_TRIPLE} ${PE_NORETGUARD} -fno-strict-aliasing \
-	    ${PE_CFLAGS} ${WARN} ${PE_CPPFLAGS} -c -o ${.TARGET} ${s}
+	    ${PE_CFLAGS} ${WARN} ${PE_CPPFLAGS} ${PE_DEFS} -c -o ${.TARGET} ${s}
 .endfor
 
 # Link into obj/ and only move the DLL into place once it's stamped, so a

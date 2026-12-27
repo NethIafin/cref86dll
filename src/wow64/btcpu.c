@@ -23,10 +23,49 @@
 
 #include "nt.h"
 #include "cache.h"
+#include "cpu.h"
+#include "os.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(cref86cpu);
 
 #define CODE_CACHE_SIZE (512 << 20)
+
+/* a thread's guest CPU is in this TLS slot of its 64-bit TEB; wow64 uses
+ * slots 1, 3, 5, 7, 8 and 10, and ntdll keeps errno in 16
+ * so slot 15 will work just fine here to park our reference to cr86_cpu */
+#define CPU_TLS_SLOT    15
+
+/* the calling thread's guest CPU
+ * if it is not there, we make one and store it
+ */
+static struct cr86_cpu *get_cpu( void )
+{
+        struct cr86_cpu *cpu = NtCurrentTeb()->TlsSlots[CPU_TLS_SLOT];
+
+        if (cpu) return cpu;
+        if (!(cpu = cr86_os_alloc( sizeof(*cpu) )))
+        {
+                ERR( "no memory for the guest CPU\n" );
+                NtTerminateProcess( NtCurrentProcess(), STATUS_NO_MEMORY );
+        }
+        NtCurrentTeb()->TlsSlots[CPU_TLS_SLOT] = cpu;
+        return cpu;
+}
+
+/* turn 32 bit context to our guest cpu structure */
+static void context_to_cpu( const I386_CONTEXT *ctx, struct cr86_cpu *cpu )
+{
+        cpu->gpr[CR86_EAX] = ctx->Eax;
+        cpu->gpr[CR86_ECX] = ctx->Ecx;
+        cpu->gpr[CR86_EDX] = ctx->Edx;
+        cpu->gpr[CR86_EBX] = ctx->Ebx;
+        cpu->gpr[CR86_ESP] = ctx->Esp;
+        cpu->gpr[CR86_EBP] = ctx->Ebp;
+        cpu->gpr[CR86_ESI] = ctx->Esi;
+        cpu->gpr[CR86_EDI] = ctx->Edi;
+        cpu->eip = ctx->Eip;
+        cpu->eflags = ctx->EFlags;
+}
 
 BOOL WINAPI DllMain( HINSTANCE inst, DWORD reason, void *reserved )
 {
@@ -47,6 +86,10 @@ void WINAPI BTCpuProcessInit( void )
 void WINAPI BTCpuThreadInit( void )
 {
         TRACE( "\n" );
+        /* create new guest cpu for this thread
+         * we will likely not use value returned by get_cpu here
+         * but it gives us an oportunity to get it early enough */
+        get_cpu();
 }
 
 void WINAPI BTCpuProcessTerm( HANDLE handle, BOOL after_terminate, NTSTATUS status )
@@ -56,24 +99,37 @@ void WINAPI BTCpuProcessTerm( HANDLE handle, BOOL after_terminate, NTSTATUS stat
 
 void WINAPI BTCpuThreadTerm( HANDLE thread, LONG exit_code )
 {
+        struct cr86_cpu *cpu = NtCurrentTeb()->TlsSlots[CPU_TLS_SLOT];
+
         TRACE( "%p %ld\n", thread, exit_code );
+
+        /* only a thread that ends itself runs no more guest code */
+        if (cpu && (!thread || thread == NtCurrentThread()))
+        {
+                NtCurrentTeb()->TlsSlots[CPU_TLS_SLOT] = NULL;
+                cr86_os_free( cpu );
+        }
 }
 
 void WINAPI BTCpuSimulate( void )
 {
-        I386_CONTEXT ctx;
+        struct cr86_cpu *cpu = get_cpu();
+        I386_CONTEXT *ctx;
+        USHORT machine;
         NTSTATUS status;
 
-        ctx.ContextFlags = CONTEXT_I386_CONTROL;
-        if (!(status = RtlWow64GetThreadContext( NtCurrentThread(), &ctx )))
+        if ((status = RtlWow64GetCurrentCpuArea( &machine, (void **)&ctx, NULL )) ||
+            machine != IMAGE_FILE_MACHINE_I386)
         {
-                FIXME( "can't run guest code yet, eip %08lx esp %08lx\n", ctx.Eip, ctx.Esp );
-                status = STATUS_NOT_IMPLEMENTED;
+                ERR( "no x86 CPU area: %#lx, machine %#x\n", status, machine );
+                NtTerminateProcess( NtCurrentProcess(), status ? status : STATUS_NOT_IMPLEMENTED );
         }
-        else ERR( "can't get the guest context: %#lx\n", status );
+
+        context_to_cpu( ctx, cpu );
+        FIXME( "can't run guest code yet, eip %08x esp %08x\n", cpu->eip, cpu->gpr[CR86_ESP] );
 
         /* wow64 will re-call us if we return instead of terminating the process*/
-        NtTerminateProcess( NtCurrentProcess(), status );
+        NtTerminateProcess( NtCurrentProcess(), STATUS_NOT_IMPLEMENTED );
 }
 
 void* WINAPI BTCpuGetBopCode( void )

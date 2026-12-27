@@ -36,6 +36,10 @@
  * rewriting all the stuff.
  */
 
+/* zeroed pages, or NULL */
+void *cr86_os_alloc( size_t size );
+void cr86_os_free( void *ptr );
+
 /* size bytes mapped twice, writable at *rw and executable at *rx
  * *rw and *rx ranges cannot intersect to keep W^X.
  * Returns 0 on success */
