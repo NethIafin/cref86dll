@@ -9,6 +9,8 @@ EXPORTS
         NtTerminateProcess
         NtUnmapViewOfSection
         RtlIsProcessorFeaturePresent
+        RtlAcquireSRWLockExclusive
+        RtlReleaseSRWLockExclusive
         RtlWow64GetCurrentCpuArea
         RtlWow64GetThreadContext
         RtlWow64SetThreadContext

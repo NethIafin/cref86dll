@@ -25,6 +25,7 @@
 #define CR86_CORE_CPU_H
 
 #include <stdint.h>
+#include <stddef.h>
 
 /* guest general registers
  * in the Intel order */
@@ -33,12 +34,35 @@ enum cr86_gpr
         CR86_EAX, CR86_ECX, CR86_EDX, CR86_EBX, CR86_ESP, CR86_EBP, CR86_ESI, CR86_EDI
 };
 
+/* why translated code left for the host (numbers, for the glue too) */
+#define CR86_EXIT_ENTER         0       /* not left */
+#define CR86_EXIT_DIRECT        1       /* a jump to the guest address in exit_arg */
+#define CR86_EXIT_UNSUPPORTED   2       /* an instruction at exit_arg that can't be translated */
+
 /* each "cr86_cpu" is a state of the cpu in a guest thread */
 struct cr86_cpu
 {
         uint32_t gpr[8];        /* enum cr86_gpr */
         uint32_t eip;
         uint32_t eflags;
+        uint64_t host_stack;    /* rsp while translated code runs */
+        uint64_t next;          /* where translated code goes on */
+        uint64_t exit_kind;     /* CR86_EXIT_* */
+        uint64_t exit_arg;      /* r10 at the exit */
+        /* the guest's x87, SSE and AVX state while the host runs (xsave) */
+        uint8_t xsave[] __attribute__((aligned(64)));
 };
+
+#define CR86_CPU_GPR            0x00
+#define CR86_CPU_EIP            0x20
+#define CR86_CPU_EFLAGS         0x24
+#define CR86_CPU_HOST_STACK     0x28
+#define CR86_CPU_NEXT           0x30
+#define CR86_CPU_EXIT_KIND      0x38
+#define CR86_CPU_EXIT_ARG       0x40
+#define CR86_CPU_XSAVE          0x80
+
+size_t cr86_cpu_size( void );
+uintptr_t cr86_dispatch( struct cr86_cpu *cpu );
 
 #endif /* CR86_CORE_CPU_H */

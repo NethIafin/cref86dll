@@ -178,6 +178,12 @@ static inline TEB * WINAPI NtCurrentTeb(void)
 
 #define IMAGE_FILE_MACHINE_I386         0x014c
 
+typedef struct _RTL_SRWLOCK {
+    void *Ptr;
+} RTL_SRWLOCK, *PRTL_SRWLOCK;
+
+#define RTL_SRWLOCK_INIT {0}
+
 /* How Windows calls "this process" and "this thread"
  * when you don't have their actual PTR
  */
@@ -185,17 +191,19 @@ static inline TEB * WINAPI NtCurrentTeb(void)
 #define NtCurrentThread()  ((HANDLE)~(ULONG_PTR)1)
 
 /* ntdll.dll imports */
-NTSYSAPI NTSTATUS  WINAPI NtAllocateVirtualMemoryEx(HANDLE,void**,SIZE_T*,ULONG,ULONG,MEM_EXTENDED_PARAMETER*,ULONG);
-NTSYSAPI NTSTATUS  WINAPI NtClose(HANDLE);
-NTSYSAPI NTSTATUS  WINAPI NtCreateSection(HANDLE*,ACCESS_MASK,const void*,const LARGE_INTEGER*,ULONG,ULONG,HANDLE);
-NTSYSAPI NTSTATUS  WINAPI NtFreeVirtualMemory(HANDLE,void**,SIZE_T*,ULONG);
-NTSYSAPI NTSTATUS  WINAPI NtMapViewOfSectionEx(HANDLE,HANDLE,void**,const LARGE_INTEGER*,SIZE_T*,ULONG,ULONG,MEM_EXTENDED_PARAMETER*,ULONG);
-NTSYSAPI NTSTATUS  WINAPI NtTerminateProcess(HANDLE,LONG);
-NTSYSAPI NTSTATUS  WINAPI NtUnmapViewOfSection(HANDLE,void*);
-NTSYSAPI NTSTATUS  WINAPI RtlWow64GetCurrentCpuArea(USHORT*,void**,void**);
+NTSYSAPI NTSTATUS WINAPI NtAllocateVirtualMemoryEx(HANDLE,void**,SIZE_T*,ULONG,ULONG,MEM_EXTENDED_PARAMETER*,ULONG);
+NTSYSAPI NTSTATUS WINAPI NtClose(HANDLE);
+NTSYSAPI NTSTATUS WINAPI NtCreateSection(HANDLE*,ACCESS_MASK,const void*,const LARGE_INTEGER*,ULONG,ULONG,HANDLE);
+NTSYSAPI NTSTATUS WINAPI NtFreeVirtualMemory(HANDLE,void**,SIZE_T*,ULONG);
+NTSYSAPI NTSTATUS WINAPI NtMapViewOfSectionEx(HANDLE,HANDLE,void**,const LARGE_INTEGER*,SIZE_T*,ULONG,ULONG,MEM_EXTENDED_PARAMETER*,ULONG);
+NTSYSAPI NTSTATUS WINAPI NtTerminateProcess(HANDLE,LONG);
+NTSYSAPI NTSTATUS WINAPI NtUnmapViewOfSection(HANDLE,void*);
+NTSYSAPI void     WINAPI RtlAcquireSRWLockExclusive(RTL_SRWLOCK*);
+NTSYSAPI void     WINAPI RtlReleaseSRWLockExclusive(RTL_SRWLOCK*);
+NTSYSAPI NTSTATUS WINAPI RtlWow64GetCurrentCpuArea(USHORT*,void**,void**);
 NTSYSAPI NTSTATUS WINAPI RtlWow64GetThreadContext(HANDLE, I386_CONTEXT *);
 NTSYSAPI NTSTATUS WINAPI RtlWow64SetThreadContext(HANDLE, const I386_CONTEXT *);
-NTSYSAPI BOOLEAN WINAPI RtlIsProcessorFeaturePresent(UINT);
+NTSYSAPI BOOLEAN  WINAPI RtlIsProcessorFeaturePresent(UINT);
 
 /* Wine debug channels; ntdll does the output, WINEDEBUG selects it */
 enum __wine_debug_class

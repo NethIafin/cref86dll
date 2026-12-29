@@ -45,4 +45,19 @@ void cr86_os_free( void *ptr );
  * Returns 0 on success */
 int cr86_os_map_code( size_t size, uint8_t **rw, uint8_t **rx );
 
+/* very simple (for core side) implementation - only one thread can enter this block
+ * use with care or get deadlocked
+ */
+void cr86_os_lock( void );
+void cr86_os_unlock( void );
+
+struct cr86_cpu;
+
+/* helper for us to show to the developer what couldn't be converted */
+void cr86_os_unsupported( struct cr86_cpu *cpu, const uint8_t *bytes, unsigned int len )
+	__attribute__((noreturn));
+
+/* panic and crash. Very useful */
+void cr86_os_fatal( const char *what ) __attribute__((noreturn));
+
 #endif /* CR86_CORE_OS_H */

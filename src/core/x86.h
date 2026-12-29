@@ -78,18 +78,34 @@ enum x86_reg
 #define X86_MODRM(mod, reg, rm) (((mod) << 6) | (((reg) & 7) << 3) | ((rm) & 7))
 #define X86_SIB(ss, idx, base)  (((ss) << 6) | (((idx) & 7) << 3) | ((base) & 7))
 
-/* Opcodes used globally
+/*
+ * Opcodes used globally
  * *_B means base
+ * *_T means last instruction with that base
  */
-#define OP_JCC_REL8_B   0x70
-#define OP_CALL_REL32   0xe8
-#define OP_JMP_REL32    0xe9
-#define OP_JMP_REL8     0xeb
+#define X86_OP_JCC_REL8_B       0x70
+#define X86_OP_JCC_REL8_T       0x7f
+#define X86_OP_CALL_REL32       0xe8
+#define X86_OP_JMP_REL32        0xe9
+#define X86_OP_JMP_REL8         0xeb
+#define X86_OP_MOV_RV_IV_B      0xb8
 
-/* Extended opcodes used globally
+/*
+ * Extended opcodes used globally
  * 0x0f block
  * *_B means base
+ * *_T means last instruction with that base
  */
-#define OP_JCC_REL32_B   0x80
+#define X86_OP_JCC_REL32_B      0x80
+#define X86_OP_JCC_REL32_T      0x8f
+
+/* Group N opcodes */
+#define X86_OP_GRP5             0xff
+
+
+/* Group 5 ModRM parameters */
+#define X86_RM_GRP5_JMP                 4
+#define X86_RM_RIP_DISP32               5
+#define X86_RM_JMP_RIP_RELATIVE         X86_MODRM(0, X86_RM_GRP5_JMP, X86_RM_RIP_DISP32)
 
 #endif /* CR86_CORE_X86_H */

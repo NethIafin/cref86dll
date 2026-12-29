@@ -21,10 +21,12 @@
  * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
  */
 
-#include "nt.h"
 #include "cache.h"
 #include "cpu.h"
+#include "glue.h"
+#include "nt.h"
 #include "os.h"
+#include "xlat.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(cref86cpu);
 
@@ -43,7 +45,7 @@ static struct cr86_cpu *get_cpu( void )
         struct cr86_cpu *cpu = NtCurrentTeb()->TlsSlots[CPU_TLS_SLOT];
 
         if (cpu) return cpu;
-        if (!(cpu = cr86_os_alloc( sizeof(*cpu) )))
+        if (!(cpu = cr86_os_alloc( cr86_cpu_size() )))
         {
                 ERR( "no memory for the guest CPU\n" );
                 NtTerminateProcess( NtCurrentProcess(), STATUS_NO_MEMORY );
@@ -64,7 +66,7 @@ static void context_to_cpu( const I386_CONTEXT *ctx, struct cr86_cpu *cpu )
         cpu->gpr[CR86_ESI] = ctx->Esi;
         cpu->gpr[CR86_EDI] = ctx->Edi;
         cpu->eip = ctx->Eip;
-        cpu->eflags = ctx->EFlags;
+        cpu->eflags = ctx->EFlags & ~0x100;  /* no single-stepping yet */
 }
 
 BOOL WINAPI DllMain( HINSTANCE inst, DWORD reason, void *reserved )
@@ -76,7 +78,8 @@ void WINAPI BTCpuProcessInit( void )
 {
         TRACE( "\n" );
 
-        if (cr86_cache_init( CODE_CACHE_SIZE ))
+        if (cr86_cache_init( CODE_CACHE_SIZE ) ||
+            cr86_xlat_init( (uintptr_t)cr86_exit_direct, (uintptr_t)cr86_exit_unsupported ))
         {
                 ERR( "no code cache\n" );
                 NtTerminateProcess( NtCurrentProcess(), STATUS_NO_MEMORY );
@@ -126,10 +129,8 @@ void WINAPI BTCpuSimulate( void )
         }
 
         context_to_cpu( ctx, cpu );
-        FIXME( "can't run guest code yet, eip %08x esp %08x\n", cpu->eip, cpu->gpr[CR86_ESP] );
-
-        /* wow64 will re-call us if we return instead of terminating the process*/
-        NtTerminateProcess( NtCurrentProcess(), STATUS_NOT_IMPLEMENTED );
+        TRACE( "eip %08x esp %08x\n", cpu->eip, cpu->gpr[CR86_ESP] );
+        cr86_run( cpu );
 }
 
 void* WINAPI BTCpuGetBopCode( void )

@@ -189,20 +189,20 @@ static void emit_rel32( struct cr86_emit *e, uintptr_t target )
 
 void cr86_emit_jmp32( struct cr86_emit *e, uintptr_t target )
 {
-        cr86_emit_byte( e, OP_JMP_REL32 );
+        cr86_emit_byte( e, X86_OP_JMP_REL32 );
         emit_rel32( e, target );
 }
 
 void cr86_emit_jcc32( struct cr86_emit *e, unsigned int cc, uintptr_t target )
 {
         cr86_emit_byte( e, X86_ESC_0F );
-        cr86_emit_byte( e, OP_JCC_REL32_B | cc );
+        cr86_emit_byte( e, X86_OP_JCC_REL32_B | cc );
         emit_rel32( e, target );
 }
 
 void cr86_emit_call32( struct cr86_emit *e, uintptr_t target )
 {
-        cr86_emit_byte( e, OP_CALL_REL32 );
+        cr86_emit_byte( e, X86_OP_CALL_REL32 );
         emit_rel32( e, target );
 }
 
@@ -217,13 +217,13 @@ static uint8_t *emit_rel8_slot( struct cr86_emit *e )
 
 uint8_t *cr86_emit_jmp8( struct cr86_emit *e )
 {
-        cr86_emit_byte( e, OP_JMP_REL8 );
+        cr86_emit_byte( e, X86_OP_JMP_REL8 );
         return emit_rel8_slot( e );
 }
 
 uint8_t *cr86_emit_jcc8( struct cr86_emit *e, unsigned int cc )
 {
-        cr86_emit_byte( e, OP_JCC_REL8_B | cc );
+        cr86_emit_byte( e, X86_OP_JCC_REL8_B | cc );
         return emit_rel8_slot( e );
 }
 

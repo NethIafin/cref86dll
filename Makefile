@@ -10,18 +10,20 @@ WARN=		-Wall -Wextra -Wno-unused-parameter -Wno-sign-compare \
 		-Wno-missing-field-initializers
 
 # The translator core (src/core)
-CORE_SRC=	src/core/cache.c src/core/decode.c src/core/emit.c
-CORE_HDR=	src/core/cache.h src/core/cpu.h src/core/decode.h src/core/emit.h \
-		src/core/os.h src/core/x86.h
+CORE_SRC=	src/core/block.c src/core/cache.c src/core/cpu.c src/core/decode.c \
+		src/core/dispatch.c src/core/emit.c src/core/xlat.c
+CORE_HDR=	src/core/cache.h src/core/cpu.h src/core/decode.h src/core/emit.h src/core/os.h \
+		src/core/x86.h src/core/xlat.h
 
 # cref86cpu.dll (src/wow64). btcpu.c is only a stub until the real btcpu
 # lands.
 #
 # We carry our own copies of the few standard headers we need instead of
 # dragging in a whole package for a couple of includes.
-PE_SRC=		${CORE_SRC} src/wow64/btcpu.c src/wow64/os.c
+PE_SRC=		${CORE_SRC} src/wow64/btcpu.c src/wow64/glue.c src/wow64/os.c
 PE_HDR=		src/include/pe/stdarg.h src/include/pe/stdint.h src/include/pe/stddef.h \
-		src/include/pe/string.h src/wow64/nt.h ${CORE_HDR}
+		src/include/pe/string.h src/wow64/asm.h src/wow64/glue.h src/wow64/nt.h \
+		${CORE_HDR}
 PE_LIBS=		${O}/pe/libntdll.a
 PE_OBJ=		${PE_SRC:%.c=${O}/obj/%.o}
 PE_DLL=		${O}/cref86cpu.dll

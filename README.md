@@ -14,7 +14,7 @@ As of December 2026, there are no known WoW64 CPU DLLs, open or closed, that tra
 
 ## Status
 
-Nothing works yet.
+This DLL fails after first few instructions in LdrInitializeThunk, but it now reports on which instruction it has failed
 
 ## Requirements
 
