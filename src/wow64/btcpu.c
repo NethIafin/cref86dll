@@ -27,6 +27,8 @@
 #include "nt.h"
 #include "os.h"
 #include "xlat.h"
+#include "x86.h"
+#include <string.h>
 
 WINE_DEFAULT_DEBUG_CHANNEL(cref86cpu);
 
@@ -70,6 +72,69 @@ static void context_to_cpu( const I386_CONTEXT *ctx, struct cr86_cpu *cpu )
         cpu->eflags = ctx->EFlags & ~0x100;  /* no single-stepping yet */
 }
 
+/* turns guest cpu into host context */
+static void cpu_to_context( const struct cr86_cpu *cpu, I386_CONTEXT *ctx )
+{
+        ctx->Eax = cpu->gpr[CR86_EAX];
+        ctx->Ecx = cpu->gpr[CR86_ECX];
+        ctx->Edx = cpu->gpr[CR86_EDX];
+        ctx->Ebx = cpu->gpr[CR86_EBX];
+        ctx->Esp = cpu->gpr[CR86_ESP];
+        ctx->Ebp = cpu->gpr[CR86_EBP];
+        ctx->Esi = cpu->gpr[CR86_ESI];
+        ctx->Edi = cpu->gpr[CR86_EDI];
+        ctx->Eip = cpu->eip;
+        ctx->EFlags = cpu->eflags;
+}
+
+/* the thread's CPU area - the 32-bit context, where wow64 and Wine expect
+ * the guest state whenever they look at it */
+static I386_CONTEXT *cpu_area( void )
+{
+        I386_CONTEXT *ctx;
+        USHORT machine;
+        NTSTATUS status;
+
+        if ((status = RtlWow64GetCurrentCpuArea( &machine, (void **)&ctx, NULL )) ||
+            machine != IMAGE_FILE_MACHINE_I386)
+        {
+                ERR( "no x86 CPU area: %#lx, machine %#x\n", status, machine );
+                NtTerminateProcess( NtCurrentProcess(), status ? status : STATUS_NOT_IMPLEMENTED );
+        }
+        return ctx;
+}
+
+/* gates for syscalls
+ * filled with INT3, and the gates themselves are UD2 so we never actually run what's there
+ */
+static UINT syscall_gate, unix_call_gate;
+
+static void alloc_gates( void )
+{
+        MEM_ADDRESS_REQUIREMENTS below_2gb = { NULL, (void *)0x7fffffff, 0 };
+        MEM_EXTENDED_PARAMETER param = { 0 };
+        SIZE_T size = 0x1000;
+        BYTE *page = NULL;
+
+        param.Type = MemExtendedParameterAddressRequirements;
+        param.Pointer = &below_2gb;
+        if (NtAllocateVirtualMemoryEx( NtCurrentProcess(), (void **)&page, &size, MEM_RESERVE | MEM_COMMIT,
+                        PAGE_READWRITE, &param, 1 ))
+        {
+                ERR( "no memory for the entry points\n" );
+                NtTerminateProcess( NtCurrentProcess(), STATUS_NO_MEMORY );
+        }
+        memset( page, X86_OP_INT3, size );
+
+        syscall_gate = (ULONG_PTR)page;
+        page[0] = X86_ESC_0F;
+        page[1] = X86_OP_UD2;
+
+        unix_call_gate = syscall_gate + 16;
+        page[16] = X86_ESC_0F;
+        page[17] = X86_OP_UD2;
+}
+
 BOOL WINAPI DllMain( HINSTANCE inst, DWORD reason, void *reserved )
 {
         return TRUE;
@@ -79,8 +144,9 @@ void WINAPI BTCpuProcessInit( void )
 {
         TRACE( "\n" );
 
+        alloc_gates();
         if (cr86_cache_init( CODE_CACHE_SIZE ) ||
-            cr86_xlat_init( (uintptr_t)cr86_exit_direct, (uintptr_t)cr86_exit_unsupported ))
+            cr86_xlat_init( (uintptr_t)cr86_exit_direct, (uintptr_t)cr86_exit_indirect, (uintptr_t)cr86_exit_unsupported ))
         {
                 ERR( "no code cache\n" );
                 NtTerminateProcess( NtCurrentProcess(), STATUS_NO_MEMORY );
@@ -118,32 +184,62 @@ void WINAPI BTCpuThreadTerm( HANDLE thread, LONG exit_code )
 void WINAPI BTCpuSimulate( void )
 {
         struct cr86_cpu *cpu = get_cpu();
-        I386_CONTEXT *ctx;
-        USHORT machine;
-        NTSTATUS status;
-
-        if ((status = RtlWow64GetCurrentCpuArea( &machine, (void **)&ctx, NULL )) ||
-            machine != IMAGE_FILE_MACHINE_I386)
-        {
-                ERR( "no x86 CPU area: %#lx, machine %#x\n", status, machine );
-                NtTerminateProcess( NtCurrentProcess(), status ? status : STATUS_NOT_IMPLEMENTED );
-        }
-
-        context_to_cpu( ctx, cpu );
+        context_to_cpu( cpu_area(), cpu );
         TRACE( "eip %08x esp %08x\n", cpu->eip, cpu->gpr[CR86_ESP] );
         cr86_run( cpu );
 }
 
+/*
+ * call into wine. As in wow64cpu, the result goes into context's eax
+ * A callback runs cr86_run again further down the stack, so the host
+ * stack position is put back afterwards
+ */
+static void call_wine( struct cr86_cpu *cpu, void *fn, ULONGLONG a1, ULONGLONG a2, ULONGLONG a3 )
+{
+        WOW64_CPURESERVED *reserved = NtCurrentTeb()->TlsSlots[WOW64_TLS_CPURESERVED];
+        ULONGLONG host_stack = cpu->host_stack;
+        I386_CONTEXT *ctx = cpu_area();
+
+        cpu_to_context( cpu, ctx );
+        ctx->Eax = cr86_call_host( cpu, fn, a1, a2, a3 );
+        cpu->host_stack = host_stack;
+        reserved->Flags &= ~WOW64_CPURESERVED_FLAG_RESET_STATE;
+        context_to_cpu( ctx, cpu );
+}
+
+/* the guest calls Wine through one of the entry points */
+int cr86_os_target( struct cr86_cpu *cpu )
+{
+        const UINT *stack = (const UINT *)(ULONG_PTR)cpu->gpr[CR86_ESP];
+
+        if (cpu->eip == syscall_gate)
+        {
+                /* called from a syscall thunk, with the syscall number in eax; the
+                 * arguments follow its caller's return address */
+                cpu->eip = stack[0];
+                cpu->gpr[CR86_ESP] += 4;
+                call_wine( cpu, Wow64SystemServiceEx, cpu->gpr[CR86_EAX], (ULONG_PTR)(stack + 2), 0 );
+                return 1;
+        }
+        if (cpu->eip == unix_call_gate)
+        {
+                /* called with the handle, the code and the argument that are poped */
+                cpu->eip = stack[0];
+                cpu->gpr[CR86_ESP] += 20;
+                call_wine( cpu, __wine_unix_call_dispatcher, *(const ULONGLONG *)(stack + 1), stack[3], stack[4] );
+                return 1;
+        }
+        return 0;
+}
+
 void* WINAPI BTCpuGetBopCode( void )
 {
-        FIXME( "stub\n" );
-        return NULL;
+        return (void *)(ULONG_PTR)syscall_gate;
 }
 
 void* WINAPI __wine_get_unix_opcode( void )
 {
-        FIXME( "stub\n" );
-        return NULL;
+        return (void *)(ULONG_PTR)unix_call_gate;
 }
 
 NTSTATUS WINAPI BTCpuGetContext( HANDLE thread, HANDLE process, void *unknown,

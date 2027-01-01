@@ -1,0 +1,4 @@
+; see nt.h
+LIBRARY wow64.dll
+EXPORTS
+        Wow64SystemServiceEx

@@ -96,6 +96,9 @@ __ASM_GLOBAL_FUNC( cr86_run,
         __ASM_GLOBL("cr86_exit_direct") "\n\t"
         "movq $" STR(CR86_EXIT_DIRECT) "," CPU(EXIT_KIND) "\n\t"
         "jmp " __ASM_LOCAL_LABEL("save") "\n"
+        __ASM_GLOBL("cr86_exit_indirect") "\n\t"
+        "movq $" STR(CR86_EXIT_INDIRECT) "," CPU(EXIT_KIND) "\n\t"
+        "jmp " __ASM_LOCAL_LABEL("save") "\n"
         __ASM_GLOBL("cr86_exit_unsupported") "\n\t"
         "movq $" STR(CR86_EXIT_UNSUPPORTED) "," CPU(EXIT_KIND) "\n"
 
@@ -109,6 +112,7 @@ __ASM_GLOBAL_FUNC( cr86_run,
         "movl %esi," GPR(6) "\n\t"
         "movl %edi," GPR(7) "\n\t"
         "movq %r10," CPU(EXIT_ARG) "\n\t"
+        "movq %r11," CPU(EXIT_SITE) "\n\t"
         "pushfq\n\t"
         "popq %r10\n\t"
         "movl %r10d," CPU(EFLAGS) "\n"
@@ -145,3 +149,76 @@ __ASM_GLOBAL_FUNC( cr86_run,
         "movl " GPR(6) ",%esi\n\t"
         "movl " GPR(7) ",%edi\n\t"
         "jmp *" CPU(NEXT) )
+
+/*
+ * uint64_t cr86_call_host( struct cr86_cpu *cpu, void *fn, uint64_t a1,
+ *                          uint64_t a2, uint64_t a3 )
+ *
+ * fn( a1, a2, a3 ) with the guest's x87/SSE/AVX state in the registers, as
+ * on a CPU where 32- and 64-bit code share them: Wine takes a WoW64
+ * thread's FP state from the registers in a system call. Afterwards the
+ * state goes back into cpu, and the caller gets the calling convention's
+ * FP environment and xmm6-15 back.
+ */
+__ASM_GLOBAL_FUNC( cr86_call_host,
+        "pushq %rbx\n\t"
+        __ASM_SEH(".seh_pushreg %rbx\n\t")
+        "pushq %rsi\n\t"
+        __ASM_SEH(".seh_pushreg %rsi\n\t")
+        /* 0x20 of shadow space, a1 and a2 at 0x20 and 0x28, xmm6-15 at 0x30-0xc0 */
+        "subq $0xd8,%rsp\n\t"
+        __ASM_SEH(".seh_stackalloc 0xd8\n\t")
+        "movdqa %xmm6,0x30(%rsp)\n\t"
+        __ASM_SEH(".seh_savexmm %xmm6,0x30\n\t")
+        "movdqa %xmm7,0x40(%rsp)\n\t"
+        __ASM_SEH(".seh_savexmm %xmm7,0x40\n\t")
+        "movdqa %xmm8,0x50(%rsp)\n\t"
+        __ASM_SEH(".seh_savexmm %xmm8,0x50\n\t")
+        "movdqa %xmm9,0x60(%rsp)\n\t"
+        __ASM_SEH(".seh_savexmm %xmm9,0x60\n\t")
+        "movdqa %xmm10,0x70(%rsp)\n\t"
+        __ASM_SEH(".seh_savexmm %xmm10,0x70\n\t")
+        "movdqa %xmm11,0x80(%rsp)\n\t"
+        __ASM_SEH(".seh_savexmm %xmm11,0x80\n\t")
+        "movdqa %xmm12,0x90(%rsp)\n\t"
+        __ASM_SEH(".seh_savexmm %xmm12,0x90\n\t")
+        "movdqa %xmm13,0xa0(%rsp)\n\t"
+        __ASM_SEH(".seh_savexmm %xmm13,0xa0\n\t")
+        "movdqa %xmm14,0xb0(%rsp)\n\t"
+        __ASM_SEH(".seh_savexmm %xmm14,0xb0\n\t")
+        "movdqa %xmm15,0xc0(%rsp)\n\t"
+        __ASM_SEH(".seh_savexmm %xmm15,0xc0\n\t")
+        __ASM_SEH(".seh_endprologue\n\t")
+        "movq %rcx,%rbx\n\t"
+        "movq %rdx,%rsi\n\t"
+        "movq %r8,0x20(%rsp)\n\t"
+        "movq %r9,0x28(%rsp)\n\t"
+        "movl $-1,%eax\n\t"
+        "movl $-1,%edx\n\t"
+        "xrstor " STR(CR86_CPU_XSAVE) "(%rbx)\n\t"
+        "movq 0x20(%rsp),%rcx\n\t"
+        "movq 0x28(%rsp),%rdx\n\t"
+        "movq 0x110(%rsp),%r8\n\t"    /* a3, the fifth argument */
+        "call *%rsi\n\t"
+        "movq %rax,0x20(%rsp)\n\t"
+        "movl $-1,%eax\n\t"
+        "movl $-1,%edx\n\t"
+        "xsave " STR(CR86_CPU_XSAVE) "(%rbx)\n\t"
+        "fninit\n\t"
+        "movl $0x1f80,0x28(%rsp)\n\t"
+        "ldmxcsr 0x28(%rsp)\n\t"
+        "movdqa 0x30(%rsp),%xmm6\n\t"
+        "movdqa 0x40(%rsp),%xmm7\n\t"
+        "movdqa 0x50(%rsp),%xmm8\n\t"
+        "movdqa 0x60(%rsp),%xmm9\n\t"
+        "movdqa 0x70(%rsp),%xmm10\n\t"
+        "movdqa 0x80(%rsp),%xmm11\n\t"
+        "movdqa 0x90(%rsp),%xmm12\n\t"
+        "movdqa 0xa0(%rsp),%xmm13\n\t"
+        "movdqa 0xb0(%rsp),%xmm14\n\t"
+        "movdqa 0xc0(%rsp),%xmm15\n\t"
+        "movq 0x20(%rsp),%rax\n\t"
+        "addq $0xd8,%rsp\n\t"
+        "popq %rsi\n\t"
+        "popq %rbx\n\t"
+        "ret" )

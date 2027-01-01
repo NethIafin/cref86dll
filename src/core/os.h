@@ -57,6 +57,10 @@ struct cr86_cpu;
 void cr86_os_unsupported( struct cr86_cpu *cpu, const uint8_t *bytes, unsigned int len )
         __attribute__((noreturn));
 
+/* the guest goes to cpu->eip: 1 if the host handled that address itself
+ * (an entry into the host) and moved cpu->eip to where the guest goes on */
+int cr86_os_target( struct cr86_cpu *cpu );
+
 /* panic and crash. Very useful */
 void cr86_os_fatal( const char *what ) __attribute__((noreturn));
 

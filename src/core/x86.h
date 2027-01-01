@@ -90,6 +90,7 @@ enum x86_reg
 #define X86_OP_LEA              0x8d
 #define X86_OP_RET_IV           0xc2
 #define X86_OP_MOV_EV_IZ        0xc7
+#define X86_OP_INT3             0xcc
 #define X86_OP_CALL_REL32       0xe8
 #define X86_OP_JMP_REL32        0xe9
 #define X86_OP_JMP_REL8         0xeb
@@ -101,6 +102,7 @@ enum x86_reg
  * *_B means base
  * *_T means last instruction with that base
  */
+#define X86_OP_UD2              0x0b
 #define X86_OP_JCC_REL32_B      0x80
 #define X86_OP_JCC_REL32_T      0x8f
 

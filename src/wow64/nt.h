@@ -146,6 +146,16 @@ typedef struct __attribute__((aligned(8))) MEM_EXTENDED_PARAMETER {
     };
 } MEM_EXTENDED_PARAMETER, *PMEM_EXTENDED_PARAMETER;
 
+/* WoW64: the CPU area of a thread, then its 32-bit context */
+typedef struct _WOW64_CPURESERVED
+{
+    USHORT          Flags;
+    USHORT          Machine;
+} WOW64_CPURESERVED;
+
+#define WOW64_CPURESERVED_FLAG_RESET_STATE 1
+#define WOW64_TLS_CPURESERVED      1
+
 /* the 64-bit TEB
  * Most of the things are useless for us,
  * while TLS slots is where we park our guest cpu
@@ -207,6 +217,14 @@ NTSYSAPI NTSTATUS WINAPI RtlWow64GetCurrentCpuArea(USHORT*,void**,void**);
 NTSYSAPI NTSTATUS WINAPI RtlWow64GetThreadContext(HANDLE, I386_CONTEXT *);
 NTSYSAPI NTSTATUS WINAPI RtlWow64SetThreadContext(HANDLE, const I386_CONTEXT *);
 NTSYSAPI BOOLEAN  WINAPI RtlIsProcessorFeaturePresent(UINT);
+
+
+/* wow64.dll imports */
+NTSYSAPI NTSTATUS  WINAPI Wow64SystemServiceEx(UINT,UINT*);
+
+/* Wine's entry to Unix libraries (wine/unixlib.h) */
+typedef ULONGLONG unixlib_handle_t;
+NTSYSAPI extern NTSTATUS (WINAPI *__wine_unix_call_dispatcher)( unixlib_handle_t, unsigned int, void * );
 
 /* Wine debug channels; ntdll does the output, WINEDEBUG selects it */
 enum __wine_debug_class

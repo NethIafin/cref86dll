@@ -34,7 +34,7 @@ struct cr86_block
         struct cr86_block *hash_next;
 };
 
-int cr86_xlat_init( uintptr_t exit_direct, uintptr_t exit_unsupported );
+int cr86_xlat_init( uintptr_t exit_direct, uintptr_t exit_indirect, uintptr_t exit_unsupported );
 struct cr86_block *cr86_translate( uint32_t eip );
 
 struct cr86_block *cr86_block_lookup( uint32_t eip );

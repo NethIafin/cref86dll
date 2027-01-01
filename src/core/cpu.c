@@ -32,6 +32,7 @@ _Static_assert( offsetof(struct cr86_cpu, next) == CR86_CPU_NEXT, "next" );
 _Static_assert( offsetof(struct cr86_cpu, exit_kind) == CR86_CPU_EXIT_KIND, "exit_kind" );
 _Static_assert( offsetof(struct cr86_cpu, exit_arg) == CR86_CPU_EXIT_ARG, "exit_arg" );
 _Static_assert( offsetof(struct cr86_cpu, fs_base) == CR86_CPU_FS_BASE, "fs_base" );
+_Static_assert( offsetof(struct cr86_cpu, exit_site) == CR86_CPU_EXIT_SITE, "exit_site" );
 _Static_assert( offsetof(struct cr86_cpu, xsave) == CR86_CPU_XSAVE, "xsave" );
 
 static void cpuid( unsigned int leaf, unsigned int sub, unsigned int regs[4] )

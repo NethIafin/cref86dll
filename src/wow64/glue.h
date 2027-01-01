@@ -27,8 +27,10 @@
 struct cr86_cpu;
 
 void cr86_run( struct cr86_cpu *cpu ) __attribute__((noreturn));
+unsigned long long cr86_call_host( struct cr86_cpu *cpu, void *fn, unsigned long long a1,
+        unsigned long long a2, unsigned long long a3 );
 
 /* labels inside cr86_run that translated code jumps to */
-extern char cr86_exit_direct[], cr86_exit_unsupported[];
+extern char cr86_exit_direct[], cr86_exit_indirect[], cr86_exit_unsupported[];
 
 #endif /* CR86DLL_WOW64_GLUE_H */

@@ -36,8 +36,9 @@ enum cr86_gpr
 
 /* why translated code left for the host (numbers, for the glue too) */
 #define CR86_EXIT_ENTER         0       /* not left */
-#define CR86_EXIT_DIRECT        1       /* a jump to the guest address in exit_arg */
+#define CR86_EXIT_DIRECT        1       /* a jump to the guest address in exit_arg. This jump type can be linked in future */
 #define CR86_EXIT_UNSUPPORTED   2       /* an instruction at exit_arg that can't be translated */
+#define CR86_EXIT_INDIRECT      3       /* a jump to the guest address in exit_arg */
 
 /* each "cr86_cpu" is a state of the cpu in a guest thread */
 struct cr86_cpu
@@ -50,6 +51,7 @@ struct cr86_cpu
         uint64_t exit_kind;     /* CR86_EXIT_* */
         uint64_t exit_arg;      /* r10 at the exit */
         uint64_t fs_base;       /* the guest's fsbase - TEB of the thread */
+        uint64_t exit_site;     /* r11 at a direct exit */
         /* the guest's x87, SSE and AVX state while the host runs (xsave) */
         uint8_t xsave[] __attribute__((aligned(64)));
 };
@@ -62,6 +64,7 @@ struct cr86_cpu
 #define CR86_CPU_EXIT_KIND      0x38
 #define CR86_CPU_EXIT_ARG       0x40
 #define CR86_CPU_FS_BASE        0x48
+#define CR86_CPU_EXIT_SITE      0x50
 #define CR86_CPU_XSAVE          0x80
 
 size_t cr86_cpu_size( void );

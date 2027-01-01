@@ -24,7 +24,7 @@ PE_SRC=		${CORE_SRC} src/wow64/btcpu.c src/wow64/glue.c src/wow64/os.c
 PE_HDR=		src/include/pe/stdarg.h src/include/pe/stdint.h src/include/pe/stddef.h \
 		src/include/pe/string.h src/wow64/asm.h src/wow64/glue.h src/wow64/nt.h \
 		${CORE_HDR}
-PE_LIBS=		${O}/pe/libntdll.a
+PE_LIBS=		${O}/pe/libntdll.a ${O}/pe/libwow64.a
 PE_OBJ=		${PE_SRC:%.c=${O}/obj/%.o}
 PE_DLL=		${O}/cref86cpu.dll
 PE_DLL_TMP=	${O}/obj/cref86cpu.dll
@@ -93,6 +93,10 @@ ${PE_DLL}: ${PE_OBJ} Makefile ${PE_DLL_DEF} ${PE_LIBS}
 ${O}/pe/libntdll.a: src/wow64/ntdll.def
 	@mkdir -p ${O}/pe
 	${DLLTOOL} -m i386:x86-64 -d src/wow64/ntdll.def -l ${.TARGET}
+
+${O}/pe/libwow64.a: src/wow64/wow64.def
+	@mkdir -p ${O}/pe
+	${DLLTOOL} -m i386:x86-64 -d src/wow64/wow64.def -l ${.TARGET}
 
 clean:
 	rm -rf build

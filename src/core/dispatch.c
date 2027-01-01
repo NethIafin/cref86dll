@@ -50,11 +50,19 @@ uintptr_t cr86_dispatch( struct cr86_cpu *cpu )
         case CR86_EXIT_ENTER:
                 break;
         case CR86_EXIT_DIRECT:
+       	case CR86_EXIT_INDIRECT:
                 cpu->eip = cpu->exit_arg;
                 break;
         default:
                 cpu->eip = cpu->exit_arg;
                 unsupported( cpu );
+        }
+
+        /* entries into the host */
+        if (cr86_os_target( cpu ))
+        {
+                while (cr86_os_target( cpu ));
+                cpu->exit_kind = CR86_EXIT_INDIRECT;
         }
 
         cr86_os_lock();

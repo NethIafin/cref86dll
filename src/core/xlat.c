@@ -57,7 +57,7 @@ enum xlat_result
 
 /* gateways: absolute jumps at the start of the cache to the host's exits,
  * which may be out of the reach of a rel32 from translated code */
-static uintptr_t gate_direct, gate_unsupported;
+static uintptr_t gate_direct, gate_indirect, gate_unsupported;
 
 static uintptr_t emit_gate( uintptr_t target )
 {
@@ -86,12 +86,14 @@ static uintptr_t emit_gate( uintptr_t target )
 /* side effect - gate_direct and gate_unsupported are updated with references
  * to the respective gate type. We init it once for the process and then use
  * the gate_direct and gate_unsupported if we were successful
+ * exit_indirect is for the syscalls and jumps that can't be patched
  */
-int cr86_xlat_init( uintptr_t exit_direct, uintptr_t exit_unsupported )
+int cr86_xlat_init( uintptr_t exit_direct, uintptr_t exit_indirect, uintptr_t exit_unsupported )
 {
         gate_direct = emit_gate( exit_direct );
+        gate_indirect = emit_gate( exit_indirect );
         gate_unsupported = emit_gate( exit_unsupported );
-        return gate_direct && gate_unsupported ? SUCCESS : FAIL;
+        return gate_direct && gate_indirect && gate_unsupported ? SUCCESS : FAIL;
 }
 
 /* leave translated code for the host
