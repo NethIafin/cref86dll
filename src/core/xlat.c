@@ -209,6 +209,12 @@ static int is_lea( const struct cr86_insn *insn )
         return insn->map == CR86_MAP_1BYTE && insn->opcode == X86_OP_LEA;
 }
 
+/* inc/dec hexes were converted to rex prefix */
+static int is_inc_dec( const struct cr86_insn *insn )
+{
+        return insn->map == CR86_MAP_1BYTE && insn->opcode >= 0x40 && insn->opcode <= 0x4f;
+}
+
 /* mapping from guest to host */
 static unsigned int host_reg( unsigned int reg )
 {
@@ -453,6 +459,15 @@ static enum xlat_result translate_stack( struct cr86_emit *e, const struct cr86_
         return XLAT_UNSUPPORTED;
 }
 
+/* inc/dec hexes became REX, inc/dec instructions are now 0xff /0 and /1
+ * this operation is always successful
+ */
+static void translate_inc_dec( struct cr86_emit *e, const struct cr86_insn *insn )
+{
+        cr86_emit_op_reg( e, insn->opsize ? CR86_SIZE_16 : CR86_SIZE_32, X86_OP_GRP5,
+                CR86_OPEXT( insn->opcode >> 3 & 1 ), host_reg( insn->opcode & 7 ) );
+}
+
 /* thankfully there are some instructions that run without any changes
  * so we want to handle them first. This also helpfully lists instructions
  * we need to convert
@@ -499,8 +514,8 @@ static int runs_unchanged( const struct cr86_insn *insn )
                         UNSUPPORTED(insn->map == CR86_MAP_1BYTE && !(insn->reg < 2), FALSE)
                         return TRUE;
                 }
-                /* inc, dec (REX prefixes in 64-bit mode); push, pop */
-                UNSUPPORTED(!(insn->opcode < 0x40 || insn->opcode > 0x5f), FALSE)
+                /* push, pop */
+                UNSUPPORTED(!(insn->opcode < 0x50 || insn->opcode > 0x5f), FALSE)
                 return TRUE;
         }
         if (insn->map == CR86_MAP_0F)
@@ -551,6 +566,11 @@ static enum xlat_result translate_insn( struct cr86_emit *e, const struct cr86_i
                 return XLAT_END;
         }
 
+        if (is_inc_dec( insn ))
+        {
+                translate_inc_dec( e, insn );
+                return XLAT_NEXT;
+        }
         if (uses_stack( insn )) return translate_stack( e, insn );
         if (!runs_unchanged( insn )) return XLAT_UNSUPPORTED;
 
