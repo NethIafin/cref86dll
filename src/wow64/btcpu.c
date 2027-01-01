@@ -50,6 +50,7 @@ static struct cr86_cpu *get_cpu( void )
                 ERR( "no memory for the guest CPU\n" );
                 NtTerminateProcess( NtCurrentProcess(), STATUS_NO_MEMORY );
         }
+        cpu->fs_base = (ULONG_PTR)NtCurrentTeb() + NtCurrentTeb()->WowTebOffset;
         NtCurrentTeb()->TlsSlots[CPU_TLS_SLOT] = cpu;
         return cpu;
 }

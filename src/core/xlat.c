@@ -37,6 +37,7 @@
 #include "decode.h"
 #include "emit.h"
 #include "xlat.h"
+#include "os.h"
 
 #define TRUE 1
 #define FALSE 0
@@ -198,102 +199,14 @@ static int is_segment_prefix( uint8_t byte )
                byte == X86_PFX_FS || byte == X86_PFX_GS;
 }
 
-/* thankfully there are some instructions that run without any changes
- * so we want to handle them first. This also helpfully lists instructions
- * we need to convert
- */
-static int runs_unchanged( const struct cr86_insn *insn )
+static int is_moffs( const struct cr86_insn *insn )
 {
-        if (insn->invalid || insn->vex) return FALSE; /* can't translate what doesn't work. VEX needs always some special magic. */
-        if (uses_memory( insn ))
-        {
-                if (insn->adsize) return FALSE;  /* 16-bit addressing */
-                if (insn->seg == X86_PFX_FS || insn->seg == X86_PFX_GS) return FALSE;
-        }
-        if (rex_for_esp( insn ) && names_high_byte( insn )) return FALSE;
-
-        if (insn->map == CR86_MAP_1BYTE)
-        {
-                switch (insn->opcode)
-                {
-                case 0x06: case 0x07: case 0x0e: case 0x16:  /* push and pop of segment registers */
-                case 0x17: case 0x1e: case 0x1f:
-                case 0x27: case 0x2f: case 0x37: case 0x3f:  /* daa, das, aaa, aas */
-                case 0x60: case 0x61: case 0x62: case 0x63:  /* pusha, popa, bound, arpl */
-                case 0x68: case 0x6a:                        /* push imm */
-                case 0x6c: case 0x6d: case 0x6e: case 0x6f:  /* ins, outs */
-                case 0x82:                                   /* group 1 alias: gone in 64-bit mode */
-                case 0x8c: case 0x8e:                        /* mov from and to segment registers */
-                case 0x8f:                                   /* pop Ev */
-                case 0x9a: case 0x9c: case 0x9d:             /* callf; pushf; popf */
-                case 0xa0: case 0xa1: case 0xa2: case 0xa3:  /* mov with moffs */
-                case 0xa4: case 0xa5: case 0xa6: case 0xa7:  /* string instructions */
-                case 0xaa: case 0xab: case 0xac: case 0xad:
-                case 0xae: case 0xaf:
-                case 0xc2: case 0xc3: case 0xca: case 0xcb:  /* ret, retf */
-                case 0xc4: case 0xc5:                        /* les, lds: VEX in 64-bit mode */
-                case 0xc8: case 0xc9:                        /* enter, leave */
-                case 0xcc: case 0xcd: case 0xce: case 0xcf:  /* int3, int, into, iret */
-                case 0xd4: case 0xd5: case 0xd6: case 0xd7:  /* aam, aad, salc, xlat */
-                case 0xe0: case 0xe1: case 0xe2: case 0xe3:  /* loop*, jecxz */
-                case 0xe8: case 0xea:                        /* call, jmpf */
-                        return FALSE;
-                case 0xc7:  /* xbegin */
-                        return insn->reg != 7;
-                case 0xff:  /* call, callf, jmp, jmpf, push */
-                        return insn->reg < 2;
-                }
-                /* inc, dec (REX prefixes in 64-bit mode); push, pop */
-                return insn->opcode < 0x40 || insn->opcode > 0x5f;
-        }
-        if (insn->map == CR86_MAP_0F)
-        {
-                switch (insn->opcode)
-                {
-                case 0xa0: case 0xa1: case 0xa8: case 0xa9:  /* push and pop of fs and gs */
-                case 0xb2: case 0xb4: case 0xb5:             /* lss, lfs, lgs */
-                        return FALSE;
-                case 0x01:  /* sgdt and sidt store 10 bytes in 64-bit mode, 6 in 32 */
-                        return !has_memory_operand( insn ) || insn->reg > 1;
-                }
-        }
-        return TRUE;
+        return insn->map == CR86_MAP_1BYTE && insn->opcode >= 0xa0 && insn->opcode <= 0xa3;
 }
 
-/* convert easy instructions into host's mode
- * 1. drop segment prefixes - guest memory is flat
- * 2. 32 bit addr size and rex for exp
- * 3. [disp32] as SIB
- * 4. addr-size prefix makes moffs 32 bits again */
-static void emit_copy( struct cr86_emit *e, const struct cr86_insn *insn )
+static int is_lea( const struct cr86_insn *insn )
 {
-        unsigned int rex = rex_for_esp( insn ), from = insn->prefixes;
-        unsigned int i;
-
-        /* emit all non-segment prefixes */
-        for (i = 0; i < insn->prefixes; i++)
-                if (!is_segment_prefix( insn->bytes[i] ))
-                        cr86_emit_byte( e, insn->bytes[i] );
-
-        /* force 32 bit addressing mode */
-        if (uses_memory( insn )) cr86_emit_byte( e, X86_PFX_ADSIZE );
-
-        /* emit rex (fixes esp for now)
-         * rex is always right before the instruction
-         */
-        if (rex) cr86_emit_byte( e, X86_REX | rex );
-
-        /* fix moffs/disp32 */
-        if (has_memory_operand( insn ) && insn->mod == 0 && insn->rm == 5)
-        {
-                for (i = from; i < insn->modrm_pos; i++) cr86_emit_byte( e, insn->bytes[i] );
-                cr86_emit_byte( e, X86_MODRM( 0, insn->reg, 4 ) );
-                cr86_emit_byte( e, X86_SIB( 0, 4, 5 ) );
-                from = insn->disp_pos;
-        }
-
-        /* re-emit rest of the isntruction */
-        for (i = from; i < insn->len; i++) cr86_emit_byte( e, insn->bytes[i] );
+        return insn->map == CR86_MAP_1BYTE && insn->opcode == X86_OP_LEA;
 }
 
 /* mapping from guest to host */
@@ -303,9 +216,10 @@ static unsigned int host_reg( unsigned int reg )
 }
 
 /* guest to host memory encoder */
-static void guest_mem( const struct cr86_insn *insn, struct cr86_mem *m )
+static void guest_mem( struct cr86_emit *e, const struct cr86_insn *insn, struct cr86_mem *m,
+        int32_t esp_delta)
 {
-        m->base = insn->rm;
+        m->base = host_reg( insn->rm );
         m->index = X86_NOREG;
         m->scale = 1;
         m->disp = insn->disp;
@@ -317,6 +231,76 @@ static void guest_mem( const struct cr86_insn *insn, struct cr86_mem *m )
                 m->scale = 1 << insn->scale;
         }
         else if (insn->mod == 0 && insn->rm == 5) m->base = X86_NOREG;
+        if (m->base == X86_R12) m->disp += esp_delta;
+
+        if (insn->seg != X86_PFX_FS || is_lea( insn )) return;
+        if (m->base == X86_NOREG) m->base = X86_R14;
+        else if (m->index == X86_NOREG)
+        {
+                m->index = X86_R14;
+                m->scale = 1;
+        }
+        else
+        {
+                cr86_emit_op_mem( e, CR86_SIZE_32, 0x8d, X86_R11, m );
+                m->base = X86_R14;
+                m->index = X86_R11;
+                m->scale = 1;
+                m->disp = 0;
+        }
+}
+
+/* convert easy instructions into host's mode
+ * 1. drop segment prefixes - guest memory is flat
+ * 2. 32 bit addr size and rex for exp
+ * 3. [disp32] as SIB
+ * 4. addr-size prefix makes moffs 32 bits again */
+static void emit_copy( struct cr86_emit *e, const struct cr86_insn *insn )
+{
+        static const uint8_t moffs_to_modrm[4] = { 0x8a, 0x8b, 0x88, 0x89 };
+        unsigned int i, rex, end, reg = insn->reg;
+        int mem = has_memory_operand( insn );
+        struct cr86_mem m;
+
+        if (insn->reg_opnd == CR86_OPND_GPR) reg = host_reg( insn->reg );
+        if (mem) guest_mem( e, insn, &m, 0 );
+
+        /* emit all non-segment prefixes */
+        for (i = 0; i < insn->prefixes; i++)
+                if (!is_segment_prefix( insn->bytes[i] ))
+                        cr86_emit_byte( e, insn->bytes[i] );
+
+        /* force 32 bit addressing mode */
+        if (uses_memory( insn )) cr86_emit_byte( e, X86_PFX_ADSIZE );
+
+        if (is_moffs( insn ) && insn->seg == X86_PFX_FS)
+        {
+                struct cr86_mem fs = { X86_R14, X86_NOREG, 1, (int32_t)insn->imm, 1 };
+
+                cr86_emit_byte( e, X86_REX | X86_REX_B );
+                cr86_emit_byte( e, moffs_to_modrm[insn->opcode - 0xa0] );
+                cr86_emit_modrm_mem( e, CR86_EAX, &fs );
+                return;
+        }
+
+        rex = mem ? cr86_emit_mem_rex( reg, &m ) : rex_for_esp( insn );
+        /* emit rex (fixes esp for now)
+         * rex is always right before the instruction
+         */
+        if (rex) cr86_emit_byte( e, X86_REX | rex );
+
+        /* opcode bytes up to modrm copied verbatim */
+        end = insn->modrm_pos ? insn->modrm_pos : insn->opcode_pos + 1;
+
+        for (i = insn->prefixes; i < end; i++) cr86_emit_byte( e, insn->bytes[i] );
+
+        /* fix modrm into guest mem */
+        if (mem) cr86_emit_modrm_mem( e, reg, &m );
+        else if (insn->modrm_pos) cr86_emit_byte( e, insn->bytes[insn->modrm_pos] );
+
+        /* re-emit rest of the isntruction */
+        for (i = insn->imm_size ? insn->imm_pos : insn->len; i < insn->len; i++)
+                cr86_emit_byte( e, insn->bytes[i] );
 }
 
 /* define stack slot located at guest's [esp + offset] */
@@ -363,7 +347,7 @@ static void emit_load_target( struct cr86_emit *e, const struct cr86_insn *insn 
                 cr86_emit_op_reg( e, CR86_SIZE_32, X86_OP_MOV_GV_EV, X86_R10, host_reg( insn->rm ) );
                 return;
         }
-        guest_mem( insn, &m );
+        guest_mem( e, insn, &m, 0 );
         cr86_emit_op_mem( e, CR86_SIZE_32, X86_OP_MOV_GV_EV, X86_R10, &m );
 }
 
@@ -380,11 +364,10 @@ static enum xlat_result translate_stack( struct cr86_emit *e, const struct cr86_
         uint32_t next = insn->eip + insn->len;
         struct cr86_mem m, top = stack_slot( 0 );
 
-        if (insn->map != CR86_MAP_1BYTE || insn->invalid) return XLAT_UNSUPPORTED;
+        UNSUPPORTED(insn->map != CR86_MAP_1BYTE || insn->invalid, XLAT_UNSUPPORTED)
 
         /* to be handled later */
-        if (uses_memory( insn ) && (insn->adsize || insn->seg == X86_PFX_FS || insn->seg == X86_PFX_GS))
-                return XLAT_UNSUPPORTED;
+        UNSUPPORTED(uses_memory( insn ) && insn->adsize, XLAT_UNSUPPORTED)
 
         switch (insn->opcode)
         {
@@ -396,7 +379,7 @@ static enum xlat_result translate_stack( struct cr86_emit *e, const struct cr86_
         case 0x58: case 0x59: case 0x5a: case 0x5b:  /* pop reg */
         case 0x5c: case 0x5d: case 0x5e: case 0x5f:
                 /* pop %esp: increment is discarded, esp IS the popped value */
-                if (reg == CR86_ESP && insn->opsize) return XLAT_UNSUPPORTED;
+                UNSUPPORTED(reg == CR86_ESP && insn->opcode >= 0x58 && insn->opcode <= 0x5f && insn->opsize, XLAT_UNSUPPORTED)
                 /* value comes from old (%r12), esp adjusted after */
                 cr86_emit_op_mem( e, sz, X86_OP_MOV_GV_EV, host_reg( reg ), &top );
                 if (reg != CR86_ESP) emit_esp_add( e, size );
@@ -414,27 +397,26 @@ static enum xlat_result translate_stack( struct cr86_emit *e, const struct cr86_
                 if (insn->mod == 3)
                 {
                         /* pop %esp again, not doing it*/
-                        if (insn->rm == CR86_ESP) return XLAT_UNSUPPORTED;
+                        UNSUPPORTED(insn->rm == CR86_ESP && insn->opcode == 0x8f, XLAT_UNSUPPORTED)
                         cr86_emit_op_mem( e, sz, X86_OP_MOV_GV_EV, host_reg( insn->rm ), &top );
                 }
                 else
                 {
-                        guest_mem( insn, &m );
-                        if (m.base == X86_R12) m.disp += size;
-                        cr86_emit_op_mem( e, sz, X86_OP_MOV_GV_EV, X86_R11, &top );
-                        cr86_emit_op_mem( e, sz, X86_OP_MOV_EV_GV, X86_R11, &m );
+                        guest_mem( e, insn, &m, size );
+                        cr86_emit_op_mem( e, sz, X86_OP_MOV_GV_EV, X86_R10, &top );
+                        cr86_emit_op_mem( e, sz, X86_OP_MOV_EV_GV, X86_R10, &m );
                 }
                 emit_esp_add( e, size );
                 return XLAT_NEXT;
         case 0xe8:  /* call Jz */
-                if (insn->opsize) return XLAT_UNSUPPORTED;
+                UNSUPPORTED(insn->opsize && insn->opcode == 0xe8, XLAT_UNSUPPORTED)
                 /* push return address and exit to target */
                 emit_push( e, 4, X86_NOREG, next );
                 emit_exit( e, gate_direct, next + insn->imm );
                 return XLAT_END;
         case 0xc2:  /* ret Iw */
         case 0xc3:  /* ret */
-                if (insn->opsize) return XLAT_UNSUPPORTED;
+                UNSUPPORTED(insn->opsize && (insn->opcode == 0xc3 || insn->opcode == 0xc2), XLAT_UNSUPPORTED)
                 /* target from guest stack into R10d and then go to displatcher */
                 cr86_emit_op_mem( e, CR86_SIZE_32, X86_OP_MOV_GV_EV, X86_R10, &top );
                 emit_esp_add( e, 4 + (insn->opcode == X86_OP_RET_IV ? insn->imm : 0) );
@@ -444,14 +426,14 @@ static enum xlat_result translate_stack( struct cr86_emit *e, const struct cr86_
                 switch (insn->reg)
                 {
                 case 2:  /* call Ev */
-                        if (insn->opsize) return XLAT_UNSUPPORTED;
+                        UNSUPPORTED(insn->opsize && insn->reg == 2, XLAT_UNSUPPORTED)
                         /* a memory address is computed before the push */
                         emit_load_target( e, insn );
                         emit_push( e, 4, X86_NOREG, next );
                         cr86_emit_jmp32( e, gate_direct );
                         return XLAT_END;
                 case 4:  /* jmp Ev */
-                        if (insn->opsize) return XLAT_UNSUPPORTED;
+                        UNSUPPORTED(insn->adsize && insn->reg == 4, XLAT_UNSUPPORTED)
                         emit_load_target( e, insn );
                         cr86_emit_jmp32( e, gate_direct );
                         return XLAT_END;
@@ -461,14 +443,79 @@ static enum xlat_result translate_stack( struct cr86_emit *e, const struct cr86_
                                 emit_push( e, size, host_reg( insn->rm ), 0 );
                                 return XLAT_NEXT;
                         }
-                        guest_mem( insn, &m );
-                        cr86_emit_op_mem( e, sz, 0x8b, X86_R11, &m );
-                        emit_push( e, size, X86_R11, 0 );
+                        guest_mem( e, insn, &m, 0 );
+                        cr86_emit_op_mem( e, sz, 0x8b, X86_R10, &m );
+                        emit_push( e, size, X86_R10, 0 );
                         return XLAT_NEXT;
                 }
                 break;
         }
         return XLAT_UNSUPPORTED;
+}
+
+/* thankfully there are some instructions that run without any changes
+ * so we want to handle them first. This also helpfully lists instructions
+ * we need to convert
+ */
+static int runs_unchanged( const struct cr86_insn *insn )
+{
+        if (insn->invalid || insn->vex) return FALSE; /* can't translate what doesn't work. VEX needs always some special magic. */
+        if (uses_memory( insn ))
+        {
+                UNSUPPORTED(insn->adsize, FALSE);
+                UNSUPPORTED(insn->seg == X86_PFX_FS && !has_memory_operand( insn ) && !is_moffs( insn ), FALSE)
+        }
+        if (names_high_byte( insn ))
+        {
+                UNSUPPORTED(rex_for_esp( insn ) || (insn->seg == X86_PFX_FS && uses_memory( insn ) && !is_lea( insn )), FALSE)
+        }
+
+        if (insn->map == CR86_MAP_1BYTE)
+        {
+                switch (insn->opcode)
+                {
+                case 0x06: case 0x07: case 0x0e: case 0x16:  /* push and pop of segment registers */
+                case 0x17: case 0x1e: case 0x1f:
+                case 0x27: case 0x2f: case 0x37: case 0x3f:  /* daa, das, aaa, aas */
+                case 0x60: case 0x61: case 0x62: case 0x63:  /* pusha, popa, bound, arpl */
+                case 0x68: case 0x6a:                        /* push imm */
+                case 0x6c: case 0x6d: case 0x6e: case 0x6f:  /* ins, outs */
+                case 0x82:                                   /* group 1 alias: gone in 64-bit mode */
+                case 0x8c: case 0x8e:                        /* mov from and to segment registers */
+                case 0x8f:                                   /* pop Ev */
+                case 0x9a: case 0x9c: case 0x9d:             /* callf; pushf; popf */
+                case 0xc2: case 0xc3: case 0xca: case 0xcb:  /* ret, retf */
+                case 0xc4: case 0xc5:                        /* les, lds: VEX in 64-bit mode */
+                case 0xc8: case 0xc9:                        /* enter, leave */
+                case 0xcc: case 0xcd: case 0xce: case 0xcf:  /* int3, int, into, iret */
+                case 0xd4: case 0xd5: case 0xd6: case 0xd7:  /* aam, aad, salc, xlat */
+                case 0xe0: case 0xe1: case 0xe2: case 0xe3:  /* loop*, jecxz */
+                case 0xe8: case 0xea:                        /* call, jmpf */
+                        UNSUPPORTED(insn->map == CR86_MAP_1BYTE, FALSE)
+                case 0xc7:  /* xbegin */
+                        UNSUPPORTED(insn->map == CR86_MAP_1BYTE && !(insn->reg != 7), FALSE)
+                        return TRUE;
+                case 0xff:  /* call, callf, jmp, jmpf, push */
+                        UNSUPPORTED(insn->map == CR86_MAP_1BYTE && !(insn->reg < 2), FALSE)
+                        return TRUE;
+                }
+                /* inc, dec (REX prefixes in 64-bit mode); push, pop */
+                UNSUPPORTED(!(insn->opcode < 0x40 || insn->opcode > 0x5f), FALSE)
+                return TRUE;
+        }
+        if (insn->map == CR86_MAP_0F)
+        {
+                switch (insn->opcode)
+                {
+                case 0xa0: case 0xa1: case 0xa8: case 0xa9:  /* push and pop of fs and gs */
+                case 0xb2: case 0xb4: case 0xb5:             /* lss, lfs, lgs */
+                        UNSUPPORTED(insn->map == CR86_MAP_0F, FALSE)
+                case 0x01:  /* sgdt and sidt store 10 bytes in 64-bit mode, 6 in 32 */
+                        UNSUPPORTED(insn->map == CR86_MAP_0F && !(!has_memory_operand( insn ) || insn->reg > 1), FALSE)
+                        return TRUE;
+                }
+        }
+        return TRUE;
 }
 
 static uint32_t branch_target( const struct cr86_insn *insn )

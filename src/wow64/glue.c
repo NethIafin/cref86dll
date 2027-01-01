@@ -29,6 +29,12 @@
  * This method needs many entry points, C compiler gives us just 1
  * The stack is host stack
  * Anyways... fun
+ *
+ * r15 is CPU reference
+ * r10 is next jump/transfer
+ * r11 is scratch
+ * r12 is esp
+ * r14 is fsbase
  */
 
 #include "nt.h"
@@ -126,6 +132,7 @@ __ASM_GLOBAL_FUNC( cr86_run,
         "movl $-1,%eax\n\t"
         "movl $-1,%edx\n\t"
         "xrstor " CPU(XSAVE) "\n\t"
+        "movq " CPU(FS_BASE) ",%r14\n\t"
         "movl " CPU(EFLAGS) ",%eax\n\t"
         "pushq %rax\n\t"
         "popfq\n\t"

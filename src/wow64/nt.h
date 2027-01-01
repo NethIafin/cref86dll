@@ -154,8 +154,11 @@ typedef struct _TEB
 {
         BYTE Reserved[0x1480];
         void *TlsSlots[64];
+        BYTE Reserved2[0x180c - 0x1680];
+        LONG WowTebOffset;
 } TEB;
 C_ASSERT( offsetof(TEB, TlsSlots) == 0x1480 );
+C_ASSERT( offsetof(TEB, WowTebOffset) == 0x180c );
 
 #define __WINE_OPENBSD_TEB_TLS_OFFSET (-0x20LL)
 

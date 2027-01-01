@@ -55,9 +55,15 @@ struct cr86_cpu;
 
 /* helper for us to show to the developer what couldn't be converted */
 void cr86_os_unsupported( struct cr86_cpu *cpu, const uint8_t *bytes, unsigned int len )
-	__attribute__((noreturn));
+        __attribute__((noreturn));
 
 /* panic and crash. Very useful */
 void cr86_os_fatal( const char *what ) __attribute__((noreturn));
+
+/* trace */
+void cr86_os_trace( const char *what );
+
+#define UNSUPPORTED(CONDITION, VALUE) \
+    if (CONDITION) { cr86_os_trace("unsupported reason:" #CONDITION); return (VALUE); }
 
 #endif /* CR86_CORE_OS_H */

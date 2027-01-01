@@ -132,3 +132,8 @@ void cr86_os_fatal( const char *what )
         NtTerminateProcess( NtCurrentProcess(), STATUS_NO_MEMORY );
         for (;;);
 }
+
+void cr86_os_trace( const char *what )
+{
+        TRACE( "%s\n", what );
+}

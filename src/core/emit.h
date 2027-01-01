@@ -77,6 +77,8 @@ void cr86_emit_op_mem( struct cr86_emit *e, enum cr86_size size, unsigned int op
         unsigned int reg, const struct cr86_mem *m );
 void cr86_emit_op_plusr( struct cr86_emit *e, enum cr86_size size, unsigned int op,
         unsigned int reg );
+unsigned int cr86_emit_mem_rex( unsigned int reg, const struct cr86_mem *m );
+void cr86_emit_modrm_mem( struct cr86_emit *e, unsigned int reg, const struct cr86_mem *m );
 
 void cr86_emit_jmp32( struct cr86_emit *e, uintptr_t target );
 void cr86_emit_jcc32( struct cr86_emit *e, unsigned int cc, uintptr_t target );

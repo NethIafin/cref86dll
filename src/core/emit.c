@@ -118,20 +118,23 @@ static unsigned int scale_bits( unsigned int scale )
         }
 }
 
-/* op reg, [m]
- * lots of this code is just "deal with it, that's how CPU works"
- * but in short - we are trying to determine how to encode registers and memory addressing.
- * All the fun things like MODRM, SIB, displacement, prefixes, REX, oh my */
-void cr86_emit_op_mem( struct cr86_emit *e, enum cr86_size size, unsigned int op,
-        unsigned int reg, const struct cr86_mem *m )
+/* the REX bits (X86_REX_*, without X86_REX itself) that reg in ModRM.reg
+ * and the memory operand need */
+unsigned int cr86_emit_mem_rex( unsigned int reg, const struct cr86_mem *m )
 {
-        unsigned int rex = rex_for_reg( size, reg ), mod, ss = scale_bits( m->scale );
-        unsigned int index = m->index == X86_NOREG ? X86_RSP : m->index;  /* rsp: no index */
+        unsigned int rex = 0;
 
-        if (m->base != X86_NOREG && m->base >= 8) rex |= X86_REX | X86_REX_B;
-        if (m->index != X86_NOREG && m->index >= 8) rex |= X86_REX | X86_REX_X;
-        emit_prefixes( e, size, m->addr32, rex );
-        emit_opcode( e, op );
+        if (!(reg & 0x100) && reg >= 8) rex |= X86_REX_R;
+        if (m->base != X86_NOREG && m->base >= 8) rex |= X86_REX_B;
+        if (m->index != X86_NOREG && m->index >= 8) rex |= X86_REX_X;
+        return rex;
+}
+
+/* the ModRM, SIB and displacement of reg (or an opcode extension) and [m] */
+void cr86_emit_modrm_mem( struct cr86_emit *e, unsigned int reg, const struct cr86_mem *m )
+{
+        unsigned int mod, ss = scale_bits( m->scale );
+        unsigned int index = m->index == X86_NOREG ? X86_RSP : m->index;  /* rsp: no index */
 
         if (m->base == X86_NOREG)
         {
@@ -157,6 +160,18 @@ void cr86_emit_op_mem( struct cr86_emit *e, enum cr86_size size, unsigned int op
 
         if (mod == 1) cr86_emit_byte( e, m->disp );
         else if (mod == 2) cr86_emit_imm( e, (uint32_t)m->disp, 4 );
+}
+
+/* op reg, [m] */
+void cr86_emit_op_mem( struct cr86_emit *e, enum cr86_size size, unsigned int op,
+        unsigned int reg, const struct cr86_mem *m )
+{
+        unsigned int rex = rex_for_reg( size, reg ), bits = cr86_emit_mem_rex( reg, m );
+
+        if (bits) rex |= X86_REX | bits;
+        emit_prefixes( e, size, m->addr32, rex );
+        emit_opcode( e, op );
+        cr86_emit_modrm_mem( e, reg, m );
 }
 
 /* an opcode whose low 3 bits name a register (push, pop, mov reg,imm, bswap)

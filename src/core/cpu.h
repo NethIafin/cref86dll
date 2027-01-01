@@ -49,6 +49,7 @@ struct cr86_cpu
         uint64_t next;          /* where translated code goes on */
         uint64_t exit_kind;     /* CR86_EXIT_* */
         uint64_t exit_arg;      /* r10 at the exit */
+        uint64_t fs_base;       /* the guest's fsbase - TEB of the thread */
         /* the guest's x87, SSE and AVX state while the host runs (xsave) */
         uint8_t xsave[] __attribute__((aligned(64)));
 };
@@ -60,6 +61,7 @@ struct cr86_cpu
 #define CR86_CPU_NEXT           0x30
 #define CR86_CPU_EXIT_KIND      0x38
 #define CR86_CPU_EXIT_ARG       0x40
+#define CR86_CPU_FS_BASE        0x48
 #define CR86_CPU_XSAVE          0x80
 
 size_t cr86_cpu_size( void );
