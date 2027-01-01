@@ -91,8 +91,10 @@ enum x86_reg
 #define X86_OP_MOV_EV_GV        0x89
 #define X86_OP_MOV_GV_EV        0x8b
 #define X86_OP_LEA              0x8d
+#define X86_OP_NOP              0x90
 #define X86_OP_PUSHF            0x9c
 #define X86_OP_POPF             0x9d
+#define X86_OP_MOV_R_IV         0xb8
 #define X86_OP_RET_IV           0xc2
 #define X86_OP_MOV_EV_IZ        0xc7
 #define X86_OP_INT3             0xcc

@@ -76,3 +76,18 @@ Suggestions regarding LLM usage:
 2. Use local LLM models where possible.
 3. Request LLM models to cite their sources to ensure that all documentation is openly available, and all code it has used is either newly generated code or can be referenced to LGPL or more permissible code source.
 4. Do not assume that if LLM can't find how it has inferred code that it is all good. It might be trained on closed source data. In cases like this, always err on the side of caution.
+
+## Design acknowledgments
+
+This project is an original implementation. All source code here was written from scratch for this project; no source code was copied, translated, or derived from the projects below. However, the design of several core mechanisms follows published implementations, studied to understand the problem space, and I wish to credit them:
+
+### QEMU / QEMU TCG (GPL)
+The translation-block model: block translation ending at guest branches, exit stubs, direct-block linking by patching a jmp rel32 in place, and a direct-mapped lookup cache keyed on guest pc.
+https://gitlab.com/qemu-project/qemu — see accel/tcg/, include/exec/exec-all.h (TranslationBlock, tb_add_jump, tb_set_jmp_target).
+
+### DynamoRIO (BSD-3-Clause)
+The self-identifying slow path : exit stubs use, site in a register for the dispatcher.
+https://github.com/DynamoRIO/dynamorio - see core/arch/x86/emit_utils.c, core/link.h, core/link.c
+
+### Note
+These projects' licenses do not apply to this codebase, since only ideas and architectural patterns were used, not code. Any future verbatim or translated excerpts will carry their respective notices inline and be listed in THIRD-PARTY-NOTICES.

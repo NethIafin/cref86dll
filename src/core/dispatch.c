@@ -68,6 +68,8 @@ uintptr_t cr86_dispatch( struct cr86_cpu *cpu )
         cr86_os_lock();
         if (!(block = cr86_block_lookup( cpu->eip )) && !(block = cr86_translate( cpu->eip )))
                 cr86_os_fatal( "room for translated code" );
+        if (cpu->exit_kind == CR86_EXIT_DIRECT) cr86_link( cpu->exit_site, block );
+
         cr86_os_unlock();
         return block->code;
 }

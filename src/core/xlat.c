@@ -96,6 +96,52 @@ int cr86_xlat_init( uintptr_t exit_direct, uintptr_t exit_indirect, uintptr_t ex
         return gate_direct && gate_indirect && gate_unsupported ? SUCCESS : FAIL;
 }
 
+/*
+ * Design follows QEMU TCG's translation-block chaining (tb_add_jump /
+ * tb_set_jmp_target). Independent reimplementation; see the Design
+ * acknowledgments section in the project README.
+ *
+ * This acknowledgement is applied to emit_direct_exit and cr86_link
+ */
+
+/*
+ * A direct exit to the guest's target:
+ *       nop                                            (alignment)
+ * site: jmp            slow                            (rel32 = 0, rewritten later)
+ * slow: movl           target, %r10d
+ *       leaq           site(%rip), %r11
+ *       jmp            gate_direct
+ */
+static void emit_direct_exit( struct cr86_emit *e, uint32_t target )
+{
+        uintptr_t site;
+
+        /* alignment nops until it is 4 byte aligned minus one */
+        while ((cr86_emit_rx( e ) + 1) & 3) cr86_emit_byte( e, X86_OP_NOP );
+        site = cr86_emit_rx( e );
+        /* the rel of jump is aligned */
+        cr86_emit_jmp32( e, site + 5 );
+
+        cr86_emit_op_plusr( e, CR86_SIZE_32, X86_OP_MOV_R_IV, X86_R10 );
+        cr86_emit_imm( e, target, 4 );
+
+        cr86_emit_byte( e, X86_REX | X86_REX_W | X86_REX_R );
+        cr86_emit_byte( e, X86_OP_LEA );
+        cr86_emit_byte( e, X86_MODRM( 0, X86_R11, 5 ) );
+        cr86_emit_imm( e, (uint32_t)(site - (cr86_emit_rx( e ) + 4)), 4 );
+
+        cr86_emit_jmp32( e, gate_direct );
+}
+
+/* update jmp rel32 to the linked block */
+void cr86_link( uintptr_t site, const struct cr86_block *to )
+{
+        uint8_t *rel = (uint8_t *)(site + 1 - cr86_cache_rx_delta());
+
+        /* we can do atomic store because jmp rel32 part is aligned (see above) */
+        __atomic_store_n( (int32_t *)rel, (int32_t)(to->code - (site + 5)), __ATOMIC_RELEASE );
+}
+
 /* leave translated code for the host
  * store the target in guest-space into R10D
  * then jump to the gate
@@ -152,7 +198,7 @@ static int uses_stack( const struct cr86_insn *insn )
         {
         /* pushl $imm32; pushl $imm8; popl %r/m; ret $imm16; ret; call */
         case 0x60: case 0x61: case 0x68: case 0x6a: case 0x8f: case 0x9c: case 0x9d:
-	case 0xc2: case 0xc3: case 0xc8: case 0xc9: case 0xe8:
+        case 0xc2: case 0xc3: case 0xc8: case 0xc9: case 0xe8:
                 return TRUE;
         case 0xff:
                 /* ModRM actually is instruction, not register
@@ -476,7 +522,7 @@ static enum xlat_result translate_stack( struct cr86_emit *e, const struct cr86_
                 UNSUPPORTED(insn->opsize && insn->opcode == 0xe8, XLAT_UNSUPPORTED)
                 /* push return address and exit to target */
                 emit_push( e, 4, X86_NOREG, next );
-                emit_exit( e, gate_direct, next + insn->imm );
+                emit_direct_exit( e, next + insn->imm );
                 return XLAT_END;
         case 0xc2:  /* ret Iw */
         case 0xc3:  /* ret */
@@ -484,7 +530,7 @@ static enum xlat_result translate_stack( struct cr86_emit *e, const struct cr86_
                 /* target from guest stack into R10d and then go to displatcher */
                 cr86_emit_op_mem( e, CR86_SIZE_32, X86_OP_MOV_GV_EV, X86_R10, &top );
                 emit_esp_add( e, 4 + (insn->opcode == X86_OP_RET_IV ? insn->imm : 0) );
-                cr86_emit_jmp32( e, gate_direct );
+                cr86_emit_jmp32( e, gate_indirect );
                 return XLAT_END;
         case 0xff:
                 switch (insn->reg)
@@ -494,12 +540,12 @@ static enum xlat_result translate_stack( struct cr86_emit *e, const struct cr86_
                         /* a memory address is computed before the push */
                         emit_load_target( e, insn );
                         emit_push( e, 4, X86_NOREG, next );
-                        cr86_emit_jmp32( e, gate_direct );
+                        cr86_emit_jmp32( e, gate_indirect );
                         return XLAT_END;
                 case 4:  /* jmp Ev */
                         UNSUPPORTED(insn->adsize && insn->reg == 4, XLAT_UNSUPPORTED)
                         emit_load_target( e, insn );
-                        cr86_emit_jmp32( e, gate_direct );
+                        cr86_emit_jmp32( e, gate_indirect );
                         return XLAT_END;
                 case 6:  /* push Ev */
                         if (insn->mod == 3)
@@ -606,7 +652,7 @@ static enum xlat_result translate_insn( struct cr86_emit *e, const struct cr86_i
 
         if (insn->map == CR86_MAP_1BYTE && (insn->opcode == X86_OP_JMP_REL32 || insn->opcode == X86_OP_JMP_REL8))
         {
-                emit_exit( e, gate_direct, branch_target( insn ) );
+                emit_direct_exit( e, branch_target( insn ) );
                 return XLAT_END;
         }
         if ((insn->map == CR86_MAP_1BYTE && insn->opcode >= X86_OP_JCC_REL8_B && insn->opcode <= X86_OP_JCC_REL8_T) ||
@@ -616,10 +662,10 @@ static enum xlat_result translate_insn( struct cr86_emit *e, const struct cr86_i
                 skip = cr86_emit_jcc8( e, (insn->opcode & 0xf) ^ 1 );
 
                 /* either jump to target of the branch */
-                emit_exit( e, gate_direct, branch_target( insn ) );
+                emit_direct_exit( e, branch_target( insn ) );
                 cr86_emit_fix8( e, skip );
                 /* or jump to the next guest instruction */
-                emit_exit( e, gate_direct, next );
+                emit_direct_exit( e, next );
                 /* either case, block is over */
                 return XLAT_END;
         }
@@ -659,7 +705,7 @@ struct cr86_block *cr86_translate( uint32_t eip )
 
                 if (count == BLOCK_MAX_INSNS)
                 {
-                        emit_exit( &e, gate_direct, pc );
+                        emit_direct_exit( &e, pc );
                         break;
                 }
                 if (cr86_decode( &insn, (const uint8_t *)(uintptr_t)pc, X86_MAX_INSN_LEN, pc ) == CR86_DECODE_OK)
@@ -667,7 +713,8 @@ struct cr86_block *cr86_translate( uint32_t eip )
                 if (res == XLAT_END) break;
                 if (res == XLAT_UNSUPPORTED)
                 {
-                        emit_exit( &e, count ? gate_direct : gate_unsupported, pc );
+                        if (count) emit_direct_exit( &e, pc );
+                        else emit_exit( &e, gate_unsupported, pc );
                         break;
                 }
                 pc += insn.len;

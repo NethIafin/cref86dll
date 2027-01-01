@@ -36,6 +36,7 @@ struct cr86_block
 
 int cr86_xlat_init( uintptr_t exit_direct, uintptr_t exit_indirect, uintptr_t exit_unsupported );
 struct cr86_block *cr86_translate( uint32_t eip );
+void cr86_link( uintptr_t site, const struct cr86_block *to );
 
 struct cr86_block *cr86_block_lookup( uint32_t eip );
 struct cr86_block *cr86_block_alloc( void );

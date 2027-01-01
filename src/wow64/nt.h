@@ -1,16 +1,19 @@
 /*
  * Minimal NT and WoW64 definitions used by cref86cpu
  *
- * Selected from Wine's include/minwindef.h, include/winnt.h,
- * include/basetsd.h, include/winternl.h, include/ntstatus.h,
- * include/wine/debug.h and include/msvcrt/stdio.h (wine-11.23; NtCurrentTeb
- * for OpenBSD from the OpenBSD fork of Wine) and reduced to what will be
- * used by cref86cpu, December 2026
+ * include/minwindef.h - Copyright 1996 Alexandre Julliard
+ * include/winnt.h - Copyright 1996 Alexandre Julliard
+ * include/basetsd.h - Copyright (C) 1999 Patrik Stridvall
+ * include/winternl.h - Copyright (C) the Wine project
+ * include/ntstatus.h - Copyright 1996 Alexandre Julliard
+ * include/wine/debug.h - Copyright 1999 Patrik Stridvall
+ * include/msvcrt/stdio.h - public domain
+ * Wine OpenBSD Port (NethIafin/wine, branch openbsd-master) include/winnt.h
+ * 	NtCurrentTeb - Copyright (C) 2026 Andrii Yukhymchak
  *
- * Copyright 1996 Alexandre Julliard
- * Copyright 1999 Patrik Stridvall
- * Copyright (C) the Wine project
- * Copyright 2026 Andrii Yukhymchak (NtCurrentTeb update for OpenBSD)
+ * This file is a modified, reduced derivative of the files named
+ * above and is NOT a file from the Wine source tree. Modifications
+ * made in December 2026 / January 2027 by Andrii Yukhymchak.
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
