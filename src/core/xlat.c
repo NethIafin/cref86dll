@@ -151,7 +151,8 @@ static int uses_stack( const struct cr86_insn *insn )
         switch (insn->opcode)
         {
         /* pushl $imm32; pushl $imm8; popl %r/m; ret $imm16; ret; call */
-        case 0x68: case 0x6a: case 0x8f: case 0xc2: case 0xc3: case 0xe8:
+        case 0x60: case 0x61: case 0x68: case 0x6a: case 0x8f: case 0x9c: case 0x9d:
+	case 0xc2: case 0xc3: case 0xc8: case 0xc9: case 0xe8:
                 return TRUE;
         case 0xff:
                 /* ModRM actually is instruction, not register
@@ -392,6 +393,32 @@ static enum xlat_result translate_stack( struct cr86_emit *e, const struct cr86_
                 cr86_emit_op_mem( e, sz, X86_OP_MOV_GV_EV, host_reg( reg ), &top );
                 if (reg != CR86_ESP) emit_esp_add( e, size );
                 return XLAT_NEXT;
+        case 0x60:  /* pusha: eax, ecx, edx, ebx, the old esp, ebp, esi, edi */
+                UNSUPPORTED(insn->opcode == 0x60 && insn->opsize, XLAT_UNSUPPORTED)
+                /* move registers one by one into their slots in stack */
+                for (reg = 0; reg < 8; reg++)
+                {
+                        m = stack_slot( -4 * (int32_t)(reg + 1) );
+                        cr86_emit_op_mem( e, CR86_SIZE_32, X86_OP_MOV_EV_GV, host_reg( reg ), &m );
+                }
+                /* and then move esp by 8*4 */
+                emit_esp_add( e, -32 );
+                return XLAT_NEXT;
+        case 0x61:  /* popa - fault comes before any change */
+                UNSUPPORTED(insn->opcode == 0x61 && insn->opsize, XLAT_UNSUPPORTED)
+                m = stack_slot( 28 );
+                /* save into temporary */
+                cr86_emit_op_mem( e, CR86_SIZE_32, X86_OP_MOV_GV_EV, X86_R10, &m );
+                /* load them one by one, skipping ESP */
+                for (reg = 7; reg > 0; reg--)
+                {
+                        if (reg == CR86_ESP) continue;
+                        m = stack_slot( 4 * (7 - (int32_t)reg) );
+                        cr86_emit_op_mem( e, CR86_SIZE_32, X86_OP_MOV_GV_EV, reg, &m );
+                }
+                cr86_emit_op_reg( e, CR86_SIZE_32, X86_OP_MOV_GV_EV, CR86_EAX, X86_R10 );
+                emit_esp_add( e, 32 );
+                return XLAT_NEXT;
         case 0x68:  /* push Iz */
                 /* also a simple one */
                 emit_push( e, size, X86_NOREG, insn->imm );
@@ -415,6 +442,35 @@ static enum xlat_result translate_stack( struct cr86_emit *e, const struct cr86_
                         cr86_emit_op_mem( e, sz, X86_OP_MOV_EV_GV, X86_R10, &m );
                 }
                 emit_esp_add( e, size );
+                return XLAT_NEXT;
+        case 0x9c:  /* pushf: the guest's flags are the host's */
+                cr86_emit_byte( e, X86_OP_PUSHF );
+                cr86_emit_op_plusr( e, CR86_SIZE_32, X86_OP_POP_B, X86_R10 );
+                emit_push( e, size, X86_R10, 0 );
+                return XLAT_NEXT;
+        case 0x9d:  /* popf; no single-stepping yet: TF stays clear */
+                UNSUPPORTED(insn->opcode == 0x9d && insn->opsize, XLAT_UNSUPPORTED)
+                cr86_emit_op_mem( e, CR86_SIZE_32, X86_OP_MOV_GV_EV, X86_R10, &top );
+                emit_esp_add( e, 4 );
+                cr86_emit_op_reg( e, CR86_SIZE_32, X86_OP_ALU_EV_IZ, X86_ALU_PLUSREG_AND, X86_R10 );
+                /* remove singlestepping flag */
+                cr86_emit_imm( e, ~0x100u, 4 );
+                cr86_emit_op_plusr( e, CR86_SIZE_32, X86_OP_PUSH_B, X86_R10 );
+                cr86_emit_byte( e, X86_OP_POPF );
+                return XLAT_NEXT;
+        case 0xc8:  /* enter Iw,0: push ebp, ebp = esp, esp -= Iw */
+                UNSUPPORTED(insn->opcode == 0xc8 && (insn->opsize || insn->imm2), XLAT_UNSUPPORTED)
+                emit_push( e, 4, CR86_EBP, 0 );
+                cr86_emit_op_mem( e, CR86_SIZE_32, X86_OP_LEA, CR86_EBP, &top );
+                emit_esp_add( e, -(int32_t)insn->imm );
+                return XLAT_NEXT;
+        case 0xc9:  /* leave: esp = ebp, pop ebp */
+                UNSUPPORTED(insn->opcode == 0xc9 && insn->opsize, XLAT_UNSUPPORTED)
+                m = (struct cr86_mem){ CR86_EBP, X86_NOREG, 1, 0, 1 };
+                cr86_emit_op_mem( e, CR86_SIZE_32, X86_OP_MOV_GV_EV, X86_R10, &m );
+                m.disp = 4;
+                cr86_emit_op_mem( e, CR86_SIZE_32, X86_OP_LEA, X86_R12, &m );
+                cr86_emit_op_reg( e, CR86_SIZE_32, X86_OP_MOV_GV_EV, CR86_EBP, X86_R10 );
                 return XLAT_NEXT;
         case 0xe8:  /* call Jz */
                 UNSUPPORTED(insn->opsize && insn->opcode == 0xe8, XLAT_UNSUPPORTED)
@@ -452,7 +508,7 @@ static enum xlat_result translate_stack( struct cr86_emit *e, const struct cr86_
                                 return XLAT_NEXT;
                         }
                         guest_mem( e, insn, &m, 0 );
-                        cr86_emit_op_mem( e, sz, 0x8b, X86_R10, &m );
+                        cr86_emit_op_mem( e, sz, X86_OP_MOV_GV_EV, X86_R10, &m );
                         emit_push( e, size, X86_R10, 0 );
                         return XLAT_NEXT;
                 }
