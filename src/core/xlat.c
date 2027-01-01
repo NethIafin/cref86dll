@@ -30,6 +30,8 @@
  * esp in guest -> R12d in host (handled via REX prefix)
  * jump target in guest -> R10d in host
  * R11d is scratch
+ *
+ * indirect instructions go via IBL (see ibl_table)
  */
 
 #include "cache.h"
@@ -83,17 +85,90 @@ static uintptr_t emit_gate( uintptr_t target )
         return (uintptr_t)p + cr86_cache_rx_delta();
 }
 
+/*
+ * Indirect branch lookup (IBL): direct-mapped table on the low bits of
+ * the guest target, per-block check stubs, dispatcher populates on miss.
+ *
+ * Design follows DynamoRIO's IBL (emit_inline_ibl_stub, fragment_entry_t).
+ * Independent reimplementation; naming borrowed; see project README.
+ */
+
+/*
+ * indirect branches - table of IBL_SIZE host addr indexed by the low bits of
+ * the guest target. Slot holds the check entry of a block to confirm
+ * that the target is its eip or gate_indirect.
+ *
+ * ibl_lookup jumps through the table with target in r10d
+ * we are using jrcxz8 to not modify any flags
+ */
+#define IBL_SIZE        0x10000
+static uintptr_t *ibl_table;
+static uintptr_t ibl_lookup;
+
+static uintptr_t emit_ibl_lookup( void )
+{
+        struct cr86_mem slot = { X86_R8, X86_R11, 8, 0, 0 };
+        struct cr86_emit e;
+        uint8_t *p = cr86_cache_reserve( 32 );
+
+        if (!p) return 0;
+        cr86_emit_init( &e, p, 32, cr86_cache_rx_delta() );
+        cr86_emit_op_reg( &e, CR86_SIZE_32, X86_OP_MOVZX_GV_EW, X86_R11, X86_R10 );
+        cr86_emit_op_plusr( &e, CR86_SIZE_64, X86_OP_MOV_R_IV, X86_R8 );
+        cr86_emit_imm( &e, (uintptr_t)ibl_table, 8 );
+        cr86_emit_op_mem( &e, CR86_SIZE_32, X86_OP_GRP5, CR86_OPEXT(X86_RM_GRP5_JMP), &slot );
+        cr86_cache_commit( e.p );
+        return (uintptr_t)p + cr86_cache_rx_delta();
+}
+
+/* the target of the block's indirect branches can now go straight to it */
+void cr86_ibl_add( const struct cr86_block *block )
+{
+        __atomic_store_n( &ibl_table[block->eip % IBL_SIZE], block->ibl_code, __ATOMIC_RELEASE );
+}
+
 /* side effect - gate_direct and gate_unsupported are updated with references
  * to the respective gate type. We init it once for the process and then use
  * the gate_direct and gate_unsupported if we were successful
  * exit_indirect is for the syscalls and jumps that can't be patched
+ * ibl table is for IBL jumps
  */
 int cr86_xlat_init( uintptr_t exit_direct, uintptr_t exit_indirect, uintptr_t exit_unsupported )
 {
+        unsigned int i;
+
         gate_direct = emit_gate( exit_direct );
         gate_indirect = emit_gate( exit_indirect );
         gate_unsupported = emit_gate( exit_unsupported );
-        return gate_direct && gate_indirect && gate_unsupported ? SUCCESS : FAIL;
+        if (!(ibl_table = cr86_os_alloc( IBL_SIZE * sizeof(*ibl_table) ))) return -1;
+        for (i = 0; i < IBL_SIZE; i++) ibl_table[i] = gate_indirect;
+        ibl_lookup = emit_ibl_lookup();
+        return gate_direct && gate_indirect && gate_unsupported && ibl_lookup ? 0 : -1;
+}
+
+/*
+ * The check entry of a block for eip without modifying flags
+ *
+ * movq    %rcx, %r11
+ * leal    -eip(%r10d), %ecx
+ * jrcxz   hit
+ * movq    %r11, %rcx
+ * jmp     gate_indirect
+ * hit:
+ * movq    %r11, %rcx
+ */
+static void emit_ibl_check( struct cr86_emit *e, uint32_t eip )
+{
+        struct cr86_mem diff = { X86_R10, X86_NOREG, 1, (int32_t)-eip, 1 };
+        uint8_t *hit;
+
+        cr86_emit_op_reg( e, CR86_SIZE_64, X86_OP_MOV_GV_EV, X86_R11, X86_RCX );
+        cr86_emit_op_mem( e, CR86_SIZE_32, X86_OP_LEA, X86_RCX, &diff );
+        hit = cr86_emit_jrcxz8( e );
+        cr86_emit_op_reg( e, CR86_SIZE_64, X86_OP_MOV_GV_EV, X86_RCX, X86_R11 );
+        cr86_emit_jmp32( e, gate_indirect );
+        cr86_emit_fix8( e, hit );
+        cr86_emit_op_reg( e, CR86_SIZE_64, X86_OP_MOV_GV_EV, X86_RCX, X86_R11 );
 }
 
 /*
@@ -530,7 +605,7 @@ static enum xlat_result translate_stack( struct cr86_emit *e, const struct cr86_
                 /* target from guest stack into R10d and then go to displatcher */
                 cr86_emit_op_mem( e, CR86_SIZE_32, X86_OP_MOV_GV_EV, X86_R10, &top );
                 emit_esp_add( e, 4 + (insn->opcode == X86_OP_RET_IV ? insn->imm : 0) );
-                cr86_emit_jmp32( e, gate_indirect );
+                cr86_emit_jmp32( e, ibl_lookup );
                 return XLAT_END;
         case 0xff:
                 switch (insn->reg)
@@ -540,12 +615,12 @@ static enum xlat_result translate_stack( struct cr86_emit *e, const struct cr86_
                         /* a memory address is computed before the push */
                         emit_load_target( e, insn );
                         emit_push( e, 4, X86_NOREG, next );
-                        cr86_emit_jmp32( e, gate_indirect );
+                        cr86_emit_jmp32( e, ibl_lookup );
                         return XLAT_END;
                 case 4:  /* jmp Ev */
                         UNSUPPORTED(insn->adsize && insn->reg == 4, XLAT_UNSUPPORTED)
                         emit_load_target( e, insn );
-                        cr86_emit_jmp32( e, gate_indirect );
+                        cr86_emit_jmp32( e, ibl_lookup );
                         return XLAT_END;
                 case 6:  /* push Ev */
                         if (insn->mod == 3)
@@ -697,6 +772,8 @@ struct cr86_block *cr86_translate( uint32_t eip )
         if (!(block = cr86_block_alloc())) return NULL;
         cr86_emit_init( &e, start, BLOCK_MAX_SIZE, cr86_cache_rx_delta() );
         block->eip = eip;
+        block->ibl_code = cr86_emit_rx( &e );
+        emit_ibl_check( &e, eip );
         block->code = cr86_emit_rx( &e );
 
         for (count = 0; ; count++)

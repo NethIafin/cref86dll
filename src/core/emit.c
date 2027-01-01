@@ -242,6 +242,14 @@ uint8_t *cr86_emit_jcc8( struct cr86_emit *e, unsigned int cc )
         return emit_rel8_slot( e );
 }
 
+/* jump if rcx is 0
+ * leaves the flags alone */
+uint8_t *cr86_emit_jrcxz8( struct cr86_emit *e )
+{
+        cr86_emit_byte( e, 0xe3 );
+        return emit_rel8_slot( e );
+}
+
 /* point a forward rel8 branch at the next instruction */
 void cr86_emit_fix8( struct cr86_emit *e, uint8_t *slot )
 {

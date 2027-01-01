@@ -113,6 +113,9 @@ enum x86_reg
 #define X86_OP_JCC_REL32_B      0x80
 #define X86_OP_JCC_REL32_T      0x8f
 
+/* Extended opcodes as their full definition */
+#define X86_OP_MOVZX_GV_EW      0x0fb7
+
 /* Group N opcodes */
 #define X86_OP_GRP5             0xff
 

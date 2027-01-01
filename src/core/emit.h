@@ -85,6 +85,7 @@ void cr86_emit_jcc32( struct cr86_emit *e, unsigned int cc, uintptr_t target );
 void cr86_emit_call32( struct cr86_emit *e, uintptr_t target );
 uint8_t *cr86_emit_jmp8( struct cr86_emit *e );
 uint8_t *cr86_emit_jcc8( struct cr86_emit *e, unsigned int cc );
+uint8_t *cr86_emit_jrcxz8( struct cr86_emit *e );
 void cr86_emit_fix8( struct cr86_emit *e, uint8_t *disp );
 
 #endif /* CR86_CORE_EMIT_H */

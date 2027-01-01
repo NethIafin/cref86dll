@@ -10,11 +10,14 @@ The work is based on LLM investigations into the feasibility of this approach. D
 
 While some might say this does not mean that it is free from closed-source reasoning, this is as close as we can get with a project of this complexity.
 
-As of December 2026, there are no known WoW64 CPU DLLs, open or closed, that translate x86 to amd64. Other systems may run x86 code directly, so no one needed that. There are x86-to-amd64 converters and VMs that do something close, like DynamoRIO or QEMU. Code or approaches used there are not fully applicable here, so they are not referenced.
+As of December 2026, there are no known WoW64 CPU DLLs, open or closed, that translate x86 to amd64. Other systems may run x86 code directly, so no one needed that.
+
+There are x86-to-amd64 converters and VMs that do something close, like DynamoRIO or QEMU; however, this implementation is from scratch. Attribution is given where concepts from other sources are used. See *Design acknowledgments* -> *Note*
 
 ## Status
 
-This DLL fails after first few instructions in LdrInitializeThunk, but it now reports on which instruction it has failed
+`cmd /c ver` runs to completion. 
+`ra95.exe` fails due to library unload - translated block are not invalidated when memory is freed, so jumps to new memory has stale translated code and it crashes.
 
 ## Requirements
 
@@ -88,6 +91,9 @@ https://gitlab.com/qemu-project/qemu — see accel/tcg/, include/exec/exec-all.h
 ### DynamoRIO (BSD-3-Clause)
 The self-identifying slow path : exit stubs use, site in a register for the dispatcher.
 https://github.com/DynamoRIO/dynamorio - see core/arch/x86/emit_utils.c, core/link.h, core/link.c
+
+The indirect branch lookup (IBL) : an in-cache hash-table lookup keyed on the branch target, per-target check stubs validating the full guest address, and miss-driven table population from the dispatcher. The "IBL" naming follows theirs.
+https://github.com/DynamoRIO/dynamorio — see core/arch/x86/emit_utils.c, core/fragment.h.
 
 ### Note
 These projects' licenses do not apply to this codebase, since only ideas and architectural patterns were used, not code. Any future verbatim or translated excerpts will carry their respective notices inline and be listed in THIRD-PARTY-NOTICES.

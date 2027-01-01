@@ -31,12 +31,14 @@ struct cr86_block
 {
         uint32_t eip;
         uintptr_t code;                 /* the location in the host */
+        uintptr_t ibl_code;             /* the same after a check that r10d is eip */
         struct cr86_block *hash_next;
 };
 
 int cr86_xlat_init( uintptr_t exit_direct, uintptr_t exit_indirect, uintptr_t exit_unsupported );
 struct cr86_block *cr86_translate( uint32_t eip );
 void cr86_link( uintptr_t site, const struct cr86_block *to );
+void cr86_ibl_add( const struct cr86_block *block );
 
 struct cr86_block *cr86_block_lookup( uint32_t eip );
 struct cr86_block *cr86_block_alloc( void );
