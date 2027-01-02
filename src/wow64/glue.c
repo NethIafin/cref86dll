@@ -92,13 +92,20 @@ __ASM_GLOBAL_FUNC( cr86_run,
         "movq $" STR(CR86_EXIT_ENTER) "," CPU(EXIT_KIND) "\n\t"
         "jmp " __ASM_LOCAL_LABEL("save_fp") "\n"
 
+        /* where an exception in translated code is moved to, with rsp at
+         * cpu->host_stack, to leave through this frame; should never run */
+        __ASM_GLOBL("cr86_fault_unwind") "\n\t"
+        "ud2\n"
         /* exits from translated code; r10 holds their argument */
+        /* this exit can be linked */
         __ASM_GLOBL("cr86_exit_direct") "\n\t"
         "movq $" STR(CR86_EXIT_DIRECT) "," CPU(EXIT_KIND) "\n\t"
         "jmp " __ASM_LOCAL_LABEL("save") "\n"
+        /* this exit cannot be linked */
         __ASM_GLOBL("cr86_exit_indirect") "\n\t"
         "movq $" STR(CR86_EXIT_INDIRECT) "," CPU(EXIT_KIND) "\n\t"
         "jmp " __ASM_LOCAL_LABEL("save") "\n"
+        /* this exit reports instruction and terminates the application */
         __ASM_GLOBL("cr86_exit_unsupported") "\n\t"
         "movq $" STR(CR86_EXIT_UNSUPPORTED) "," CPU(EXIT_KIND) "\n"
 

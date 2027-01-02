@@ -256,10 +256,58 @@ NTSTATUS WINAPI BTCpuSetContext( HANDLE thread, HANDLE process, void *unknown,
         return RtlWow64SetThreadContext( thread, ctx );
 }
 
+/*
+ * if an exception happened while running 64-bit code, wow64 will call this.
+ * if it was in translated code, we need to move guest state into CPU area
+ * and then move the exception into our run (cr86_run) frame as if it happened
+ * there. The dispatcher then unwinds from there to wow64's cpu_simulate
+ * and that in turn passes it to the guest.
+ */
 NTSTATUS WINAPI BTCpuResetToConsistentState( EXCEPTION_POINTERS *ptrs )
 {
-        FIXME( "%p: stub\n", ptrs );
-        return 0;
+        CONTEXT *context = ptrs->ContextRecord;
+        struct cr86_cpu *cpu = NtCurrentTeb()->TlsSlots[CPU_TLS_SLOT];
+        struct machine_frame
+        {
+                ULONG64 rip;
+                ULONG64 cs;
+                ULONG64 eflags;
+                ULONG64 rsp;
+                ULONG64 ss;
+        } *machine_frame;
+        I386_CONTEXT *ctx;
+        UINT eip;
+
+        if (!cpu || !cr86_guest_eip( context->Rip, &eip )) return STATUS_SUCCESS;
+
+        TRACE( "exception %#lx at %08x\n", ptrs->ExceptionRecord->ExceptionCode, eip );
+        ctx = cpu_area();
+        ctx->Eax = context->Rax;
+        ctx->Ecx = context->Rcx;
+        ctx->Edx = context->Rdx;
+        ctx->Ebx = context->Rbx;
+        ctx->Esp = context->R12;
+        ctx->Ebp = context->Rbp;
+        ctx->Esi = context->Rsi;
+        ctx->Edi = context->Rdi;
+        ctx->Eip = eip;
+        ctx->EFlags = context->EFlags & ~(0x100 | 0x40000);
+        if ((context->ContextFlags & CONTEXT_AMD64_FLOATING_POINT) == CONTEXT_AMD64_FLOATING_POINT)
+        {
+                /* the x87 and SSE state when the guest goes on
+                 * the AVX upper halves stay as they were at the last exit */
+                memcpy( cpu->xsave, &context->FltSave, sizeof(context->FltSave) );
+                *(ULONG64 *)(cpu->xsave + 512) |= 3;
+        }
+        ptrs->ExceptionRecord->ExceptionAddress = (void *)(ULONG_PTR)eip;
+
+        context->Rip = (ULONG_PTR)cr86_fault_unwind;
+        context->Rsp = cpu->host_stack;
+        /* the frame the 64-bit dispatcher's unwind information is referring to */
+        machine_frame = (struct machine_frame *)(((ULONG_PTR)(ptrs->ExceptionRecord + 1) + 15) & ~15);
+        machine_frame->rip = context->Rip;
+        machine_frame->rsp = context->Rsp;
+        return STATUS_SUCCESS;
 }
 
 BOOLEAN WINAPI BTCpuIsProcessorFeaturePresent( UINT feature )
@@ -277,7 +325,7 @@ void WINAPI BTCpuNotifyMemoryFree( void *addr, SIZE_T size, ULONG type,
 void WINAPI BTCpuNotifyMemoryProtect( void *addr, SIZE_T size, ULONG prot,
         BOOL is_post, NTSTATUS status )
 {
-        FIXME( "%p %#Ix %#lx %d %#lx: stub\n", addr, size, prot, is_post, status );
+        /* FIXME( "%p %#Ix %#lx %d %#lx: stub\n", addr, size, prot, is_post, status ); */
 }
 
 void WINAPI BTCpuNotifyUnmapViewOfSection( void *addr, BOOL is_post, NTSTATUS status )

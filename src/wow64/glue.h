@@ -32,5 +32,7 @@ unsigned long long cr86_call_host( struct cr86_cpu *cpu, void *fn, unsigned long
 
 /* labels inside cr86_run that translated code jumps to */
 extern char cr86_exit_direct[], cr86_exit_indirect[], cr86_exit_unsupported[];
+/* label that we shouldn't reach */
+extern char cr86_fault_unwind[];
 
 #endif /* CR86DLL_WOW64_GLUE_H */

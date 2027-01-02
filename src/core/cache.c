@@ -35,6 +35,8 @@
 #include "cache.h"
 #include "os.h"
 
+#define PAGE_SHIFT      12
+
 static uint8_t *cache_rw, *cache_rx;
 static size_t cache_size, cache_used;
 
@@ -63,4 +65,16 @@ void cr86_cache_commit( uint8_t *end )
 intptr_t cr86_cache_rx_delta( void )
 {
         return cache_rx - cache_rw;
+}
+
+size_t cr86_cache_pages( void )
+{
+        return cache_size >> PAGE_SHIFT;
+}
+
+/* the page of the cache an executable address is in, or -1 */
+long cr86_cache_page( uintptr_t rx )
+{
+        if (rx < (uintptr_t)cache_rx || rx - (uintptr_t)cache_rx >= cache_size) return -1;
+        return (rx - (uintptr_t)cache_rx) >> PAGE_SHIFT;
 }

@@ -140,6 +140,7 @@ int cr86_xlat_init( uintptr_t exit_direct, uintptr_t exit_indirect, uintptr_t ex
         gate_direct = emit_gate( exit_direct );
         gate_indirect = emit_gate( exit_indirect );
         gate_unsupported = emit_gate( exit_unsupported );
+        if (cr86_block_init()) return -1;
         if (!(ibl_table = cr86_os_alloc( IBL_SIZE * sizeof(*ibl_table) ))) return -1;
         for (i = 0; i < IBL_SIZE; i++) ibl_table[i] = gate_indirect;
         ibl_lookup = emit_ibl_lookup();
@@ -761,20 +762,20 @@ static enum xlat_result translate_insn( struct cr86_emit *e, const struct cr86_i
  * or the memory for block records is used up */
 struct cr86_block *cr86_translate( uint32_t eip )
 {
+        struct cr86_insn_map map[BLOCK_MAX_INSNS];
         struct cr86_block *block;
         struct cr86_insn insn;
         struct cr86_emit e;
-        unsigned int count;
+        uintptr_t code, ibl_code;
+        unsigned int i, count;
         uint32_t pc = eip;
         uint8_t *start;
 
         if (!(start = cr86_cache_reserve( BLOCK_MAX_SIZE ))) return NULL;
-        if (!(block = cr86_block_alloc())) return NULL;
         cr86_emit_init( &e, start, BLOCK_MAX_SIZE, cr86_cache_rx_delta() );
-        block->eip = eip;
-        block->ibl_code = cr86_emit_rx( &e );
+        ibl_code = cr86_emit_rx( &e );
         emit_ibl_check( &e, eip );
-        block->code = cr86_emit_rx( &e );
+        code = cr86_emit_rx( &e );
 
         for (count = 0; ; count++)
         {
@@ -785,9 +786,15 @@ struct cr86_block *cr86_translate( uint32_t eip )
                         emit_direct_exit( &e, pc );
                         break;
                 }
+                map[count].host = cr86_emit_rx( &e ) - code;
+                map[count].guest = pc - eip;
                 if (cr86_decode( &insn, (const uint8_t *)(uintptr_t)pc, X86_MAX_INSN_LEN, pc ) == CR86_DECODE_OK)
                         res = translate_insn( &e, &insn );
-                if (res == XLAT_END) break;
+                if (res == XLAT_END)
+                {
+                        count++;
+                        break;
+                }
                 if (res == XLAT_UNSUPPORTED)
                 {
                         if (count) emit_direct_exit( &e, pc );
@@ -798,6 +805,13 @@ struct cr86_block *cr86_translate( uint32_t eip )
         }
 
         if (e.failed) return NULL;
+        if (!(block = cr86_block_alloc( count ))) return NULL;
+        block->eip = eip;
+        block->code = code;
+        block->ibl_code = ibl_code;
+        block->code_end = cr86_emit_rx( &e );
+        block->count = count;
+        for (i = 0; i < count; i++) block->map[i] = map[i];
         cr86_cache_commit( e.p );
         cr86_block_add( block );
         return block;

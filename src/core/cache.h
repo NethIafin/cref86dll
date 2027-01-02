@@ -31,5 +31,7 @@ int cr86_cache_init( size_t size );
 uint8_t *cr86_cache_reserve( size_t size );
 void cr86_cache_commit( uint8_t *end );
 intptr_t cr86_cache_rx_delta( void );
+size_t cr86_cache_pages( void );
+long cr86_cache_page( uintptr_t rx );
 
 #endif /* CR86_CORE_CACHE_H */

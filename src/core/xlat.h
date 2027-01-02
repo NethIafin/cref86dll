@@ -26,13 +26,24 @@
 
 #include <stdint.h>
 
+/* translation map so we can match instruction from guest to host's */
+struct cr86_insn_map
+{
+        uint16_t host;                  /* offset from the block's code */
+        uint16_t guest;                 /* offset from the block's eip */
+};
+
 /* the translation of guest code starting at eip */
 struct cr86_block
 {
         uint32_t eip;
         uintptr_t code;                 /* the location in the host */
         uintptr_t ibl_code;             /* the same after a check that r10d is eip */
+        uintptr_t code_end;             /* where its host code ends */
         struct cr86_block *hash_next;
+        struct cr86_block *cache_next;  /* the block after it in the cache */
+        unsigned int count;             /* how many guest instructions translated */
+        struct cr86_insn_map map[];     /* map of instructions so we can move from host rip to guest eip */
 };
 
 int cr86_xlat_init( uintptr_t exit_direct, uintptr_t exit_indirect, uintptr_t exit_unsupported );
@@ -40,8 +51,10 @@ struct cr86_block *cr86_translate( uint32_t eip );
 void cr86_link( uintptr_t site, const struct cr86_block *to );
 void cr86_ibl_add( const struct cr86_block *block );
 
+int cr86_block_init( void );
 struct cr86_block *cr86_block_lookup( uint32_t eip );
-struct cr86_block *cr86_block_alloc( void );
+struct cr86_block *cr86_block_alloc( unsigned int count );
 void cr86_block_add( struct cr86_block *block );
+int cr86_guest_eip( uintptr_t rx, uint32_t *eip );
 
 #endif /* CR86_CORE_XLAT_H */

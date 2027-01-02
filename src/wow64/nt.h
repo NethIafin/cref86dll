@@ -9,7 +9,7 @@
  * include/wine/debug.h - Copyright 1999 Patrik Stridvall
  * include/msvcrt/stdio.h - public domain
  * Wine OpenBSD Port (NethIafin/wine, branch openbsd-master) include/winnt.h
- * 	NtCurrentTeb - Copyright (C) 2026 Andrii Yukhymchak
+ *      NtCurrentTeb - Copyright (C) 2026 Andrii Yukhymchak
  *
  * This file is a modified, reduced derivative of the files named
  * above and is NOT a file from the Wine source tree. Modifications
@@ -49,12 +49,13 @@ typedef unsigned int            UINT;
 typedef long                    LONG;
 typedef unsigned long           ULONG, DWORD;
 typedef long long               LONGLONG;
-typedef unsigned long long      ULONGLONG, ULONG_PTR, UINT_PTR, SIZE_T, DWORD64;
+typedef unsigned long long      ULONGLONG, ULONG64, ULONG_PTR, UINT_PTR, SIZE_T, DWORD64;
 typedef __WCHAR_TYPE__          WCHAR;
 typedef void                    *HANDLE, *HMODULE, *HINSTANCE;
 typedef LONG                    NTSTATUS;
 typedef DWORD                   ACCESS_MASK;
 
+#define STATUS_SUCCESS                   ((NTSTATUS) 0x00000000)
 #define STATUS_NOT_IMPLEMENTED           ((NTSTATUS) 0xC0000002)
 #define STATUS_INVALID_PARAMETER         ((NTSTATUS) 0xC000000D)
 #define STATUS_NO_MEMORY                 ((NTSTATUS) 0xC0000017)
@@ -101,9 +102,104 @@ typedef struct _EXCEPTION_RECORD {
         ULONG_PTR ExceptionInformation[15];
 } EXCEPTION_RECORD;
 
+/* the x86-64 context (winnt.h) */
+typedef struct __attribute__((aligned(16))) _M128A {
+    ULONGLONG Low;
+    LONGLONG High;
+} M128A, *PM128A;
+
+typedef struct __attribute__((aligned(16))) _XSAVE_FORMAT {
+    WORD ControlWord;        /* 000 */
+    WORD StatusWord;         /* 002 */
+    BYTE TagWord;            /* 004 */
+    BYTE Reserved1;          /* 005 */
+    WORD ErrorOpcode;        /* 006 */
+    DWORD ErrorOffset;       /* 008 */
+    WORD ErrorSelector;      /* 00c */
+    WORD Reserved2;          /* 00e */
+    DWORD DataOffset;        /* 010 */
+    WORD DataSelector;       /* 014 */
+    WORD Reserved3;          /* 016 */
+    DWORD MxCsr;             /* 018 */
+    DWORD MxCsr_Mask;        /* 01c */
+    M128A FloatRegisters[8]; /* 020 */
+    M128A XmmRegisters[16];  /* 0a0 */
+    BYTE Reserved4[96];      /* 1a0 */
+} XSAVE_FORMAT, *PXSAVE_FORMAT;
+
+typedef struct __attribute__((aligned(16))) _CONTEXT {
+    DWORD64 P1Home;          /* 000 */
+    DWORD64 P2Home;          /* 008 */
+    DWORD64 P3Home;          /* 010 */
+    DWORD64 P4Home;          /* 018 */
+    DWORD64 P5Home;          /* 020 */
+    DWORD64 P6Home;          /* 028 */
+
+    /* Control flags */
+    DWORD ContextFlags;      /* 030 */
+    DWORD MxCsr;             /* 034 */
+
+    /* Segment */
+    WORD SegCs;              /* 038 */
+    WORD SegDs;              /* 03a */
+    WORD SegEs;              /* 03c */
+    WORD SegFs;              /* 03e */
+    WORD SegGs;              /* 040 */
+    WORD SegSs;              /* 042 */
+    DWORD EFlags;            /* 044 */
+
+    /* Debug */
+    DWORD64 Dr0;             /* 048 */
+    DWORD64 Dr1;             /* 050 */
+    DWORD64 Dr2;             /* 058 */
+    DWORD64 Dr3;             /* 060 */
+    DWORD64 Dr6;             /* 068 */
+    DWORD64 Dr7;             /* 070 */
+
+    /* Integer */
+    DWORD64 Rax;             /* 078 */
+    DWORD64 Rcx;             /* 080 */
+    DWORD64 Rdx;             /* 088 */
+    DWORD64 Rbx;             /* 090 */
+    DWORD64 Rsp;             /* 098 */
+    DWORD64 Rbp;             /* 0a0 */
+    DWORD64 Rsi;             /* 0a8 */
+    DWORD64 Rdi;             /* 0b0 */
+    DWORD64 R8;              /* 0b8 */
+    DWORD64 R9;              /* 0c0 */
+    DWORD64 R10;             /* 0c8 */
+    DWORD64 R11;             /* 0d0 */
+    DWORD64 R12;             /* 0d8 */
+    DWORD64 R13;             /* 0e0 */
+    DWORD64 R14;             /* 0e8 */
+    DWORD64 R15;             /* 0f0 */
+
+    /* Counter */
+    DWORD64 Rip;             /* 0f8 */
+
+    /* Floating point */
+    XSAVE_FORMAT FltSave;    /* 100 */
+
+    /* Vector */
+    M128A VectorRegister[26];     /* 300 */
+    DWORD64 VectorControl;        /* 4a0 */
+
+    /* Debug control */
+    DWORD64 DebugControl;         /* 4a8 */
+    DWORD64 LastBranchToRip;      /* 4b0 */
+    DWORD64 LastBranchFromRip;    /* 4b8 */
+    DWORD64 LastExceptionToRip;   /* 4c0 */
+    DWORD64 LastExceptionFromRip; /* 4c8 */
+} CONTEXT;
+
+C_ASSERT( sizeof(CONTEXT) == 0x4d0 );
+
+#define CONTEXT_AMD64   0x00100000
+#define CONTEXT_AMD64_FLOATING_POINT (CONTEXT_AMD64 | 0x0008)
+
 typedef struct _EXCEPTION_POINTERS {
         EXCEPTION_RECORD *ExceptionRecord;
-        void *ContextRecord; /* CONTEXT * */
+        CONTEXT *ContextRecord;
 } EXCEPTION_POINTERS;
 
 /* memory and sections */
